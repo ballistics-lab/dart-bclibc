@@ -3,7 +3,8 @@
 abstract final class BallisticConstants {
   BallisticConstants._();
 
-  static const double cGravityImperial = 32.17405; // ft/s²
+  static const double cGravityImperial =
+      9.80665 / 0.3048; // ft/s², exactly g0 / 0.3048 = 32.17404855643044
   static const double cEarthAngularVelocityRadS = 7.2921159e-5; // rad/s
 
   // ===========================================================================
@@ -48,7 +49,9 @@ abstract final class BallisticConstants {
   // Conversion Factors & Runtime Limits
   // ===========================================================================
 
-  static const double cDensityImperialToMetric = 16.0185;
+  static const double cDensityImperialToMetric =
+      0.45359237 /
+      (0.3048 * 0.3048 * 0.3048); // lb/ft³ to kg/m³ (16.018463373960138)
   static const double cLowestTempF = -130.0; // °F
   static const double cMaxWindDistanceFeet = 1e8;
 }

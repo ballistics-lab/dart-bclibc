@@ -64,30 +64,63 @@ class Shot {
   set winds(List<Wind>? value) => _winds = value;
 
   // --- Ballistic geometry ---
+  //
+  // The exact cant model of the Python spec (`Shot` in py_ballisticcalc): the sight plane (the plane of the line of sight
+  // and the bore) is rotated about the line of sight by the cant, so a barrel pitched by `zeroElevation + relativeAngle`
+  // in that plane points out of the vertical plane. In the frame of the line of sight (x forward, y up, z right) its
+  // direction is `(cos r, sin r cos c, sin r sin c)`; with the look angle L the elevation is `atan2(y, hypot(x, z))`
+  // and the azimuth `atan2(z, x)`, with `x = cos L cos r - sin L sin r cos c`, `y = sin L cos r + cos L sin r cos c`,
+  // `z = sin r sin c`. Without a cant these are exactly `L + r` and `0`.
 
-  Angular get barrelAzimuth => Angular(
-    math.sin(cantAngle.in_(Unit.radian)) *
-        (weapon.zeroElevation.in_(Unit.radian) +
-            relativeAngle.in_(Unit.radian)),
-    Unit.radian,
-  );
+  (double, double) _direction() {
+    final c = cantAngle.in_(Unit.radian);
+    return exactDirection(
+      lookAngle.in_(Unit.radian),
+      math.cos(c),
+      math.sin(c),
+      weapon.zeroElevation.in_(Unit.radian) + relativeAngle.in_(Unit.radian),
+    );
+  }
 
-  Angular get barrelElevation => Angular(
-    lookAngle.in_(Unit.radian) +
-        math.cos(cantAngle.in_(Unit.radian)) *
-            (weapon.zeroElevation.in_(Unit.radian) +
-                relativeAngle.in_(Unit.radian)),
-    Unit.radian,
-  );
+  /// Horizontal angle of the barrel from the vertical plane of the line of sight (0 without a cant).
+  Angular get barrelAzimuth => Angular(_direction().$2, Unit.radian);
 
+  /// Total barrel elevation from the horizontal: `lookAngle + zeroElevation + relativeAngle` without a cant, the exact
+  /// elevation of the barrel in the canted sight plane with one.
+  Angular get barrelElevation => Angular(_direction().$1, Unit.radian);
+
+  /// Sets [relativeAngle] to reach the total elevation [value] (the inverse of the getter; [weapon]'s zero elevation
+  /// is not changed). Throws [ArgumentError] when no pitch in the canted sight plane reaches it (`|value| > asin(R)`,
+  /// `R = hypot(sin L, cos L cos c)`).
   set barrelElevation(Angular value) {
     relativeAngle = Angular(
-      value.in_(Unit.radian) -
-          lookAngle.in_(Unit.radian) -
-          math.cos(cantAngle.in_(Unit.radian)) *
-              weapon.zeroElevation.in_(Unit.radian),
+      pitchForElevation(value).in_(Unit.radian) -
+          weapon.zeroElevation.in_(Unit.radian),
       Unit.radian,
     );
+  }
+
+  /// The pitch `r` (`zeroElevation + relativeAngle`) at which the barrel has the total elevation [elevation].
+  Angular pitchForElevation(Angular elevation) {
+    final c = cantAngle.in_(Unit.radian);
+    return Angular(
+      pitchFromElevation(
+        lookAngle.in_(Unit.radian),
+        math.cos(c),
+        math.sin(c),
+        elevation.in_(Unit.radian),
+      ),
+      Unit.radian,
+    );
+  }
+
+  /// Throws [ArgumentError] for a cant of +-90 degrees (`|cos| < 1e-9`): the sight plane is horizontal, no zero can be set.
+  void checkCant() {
+    if (math.cos(cantAngle.in_(Unit.radian)).abs() < 1e-9) {
+      throw ArgumentError(
+        'cos(cant_angle) is zero (cant of 90 degrees): the sight plane is horizontal, no zero can be set',
+      );
+    }
   }
 
   Angular get slantAngle => lookAngle;
@@ -150,3 +183,47 @@ double calculateMillerStability({
 
   return sd * fv * ftp;
 }
+
+/// Elevation and azimuth (radians) of a barrel pitched by [pitch] in a sight plane canted by `atan2(cantSin, cantCos)`,
+/// at the look angle [look] (see [Shot.barrelElevation]).
+(double, double) exactDirection(
+  double look,
+  double cantCos,
+  double cantSin,
+  double pitch,
+) {
+  if (cantSin == 0.0) return (look + pitch, 0.0);
+  final cosR = math.cos(pitch), sinR = math.sin(pitch);
+  final x = math.cos(look) * cosR - math.sin(look) * sinR * cantCos;
+  final y = math.sin(look) * cosR + math.cos(look) * sinR * cantCos;
+  final z = sinR * cantSin;
+  return (math.atan2(y, math.sqrt(x * x + z * z)), math.atan2(z, x));
+}
+
+/// The pitch whose barrel elevation is [elevation] (the inverse of [exactDirection]): `sin E = R sin(r + phi)` with
+/// `R = hypot(sin L, cos L cos c)`, `phi = atan2(sin L, cos L cos c)`. Throws [ArgumentError] when [elevation] is not
+/// reachable (with [clamp] the nearest reachable pitch is returned instead).
+double pitchFromElevation(
+  double look,
+  double cantCos,
+  double cantSin,
+  double elevation, {
+  bool clamp = false,
+}) {
+  if (cantSin == 0.0) return elevation - look;
+  final a = math.sin(look), b = math.cos(look) * cantCos;
+  final bigR = _hypot(a, b);
+  var ratio = bigR > 1e-12 ? math.sin(elevation) / bigR : 2.0;
+  if (ratio.abs() > 1.0 + 1e-12) {
+    if (!clamp) {
+      throw ArgumentError(
+        'barrel elevation ${elevation * 180 / math.pi} deg is not reachable with this cant and look angle '
+        '(|elevation| <= ${math.asin(math.min(1.0, bigR)) * 180 / math.pi} deg)',
+      );
+    }
+    ratio = ratio.isNegative ? -1.0 : 1.0;
+  }
+  return math.asin(math.max(-1.0, math.min(1.0, ratio))) - math.atan2(a, b);
+}
+
+double _hypot(double a, double b) => math.sqrt(a * a + b * b);

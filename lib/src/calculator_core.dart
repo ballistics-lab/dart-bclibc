@@ -120,17 +120,16 @@ Angular calcBarrelElevationForTarget(
   Shot shot,
   Distance targetDistance,
 ) {
+  shot.checkCant(); // fail before solving
   final result = engine.findZeroPointShot(
     toBcShot(shot, method, config),
     _toFeet(targetDistance),
   );
-  final targetZeroElevation = Angular(
-    result.angleRad - shot.lookAngle.in_(Unit.radian),
-    Unit.radian,
-  );
+  // The shot fires the pitch `zeroElevation + relativeAngle` in the canted sight plane: the hold is the relativeAngle
+  // whose pitch has the solved elevation (what Python's `Calculator.aim` returns).
+  final pitch = shot.pitchForElevation(Angular(result.angleRad, Unit.radian));
   final verticalHold = Angular(
-    targetZeroElevation.in_(Unit.radian) -
-        shot.weapon.zeroElevation.in_(Unit.radian),
+    pitch.in_(Unit.radian) - shot.weapon.zeroElevation.in_(Unit.radian),
     Unit.radian,
   );
   return (
@@ -138,6 +137,32 @@ Angular calcBarrelElevationForTarget(
     Angular(result.point.windageAngleRad, Unit.radian),
     toTrajectoryData(result.point),
   );
+}
+
+/// Stores in [Weapon.zeroElevation] the pitch at which [shot] hits a target at [zeroDistance] (Python's
+/// `Calculator.set_weapon_zero`): with a cant it is the pitch in the canted sight plane whose elevation is the
+/// solver's, so the shot then fires exactly the solved elevation. [Shot.relativeAngle] is left as it is. Throws
+/// [ArgumentError] for a cant of +-90 degrees or an elevation the cant and look angle cannot reach.
+Angular calcSetWeaponZero(
+  BcEngine engine,
+  BcIntegrationMethod method,
+  BcConfig config,
+  Shot shot,
+  Distance zeroDistance,
+) {
+  shot.checkCant(); // fail before solving
+  final elevation = calcBarrelElevationForTarget(
+    engine,
+    method,
+    config,
+    shot,
+    zeroDistance,
+  );
+  final total = Angular(
+    elevation.in_(Unit.radian) + shot.lookAngle.in_(Unit.radian),
+    Unit.radian,
+  );
+  return shot.weapon.zeroElevation = shot.pitchForElevation(total);
 }
 
 /// Fires a shot and returns the full trajectory as a [HitResult].

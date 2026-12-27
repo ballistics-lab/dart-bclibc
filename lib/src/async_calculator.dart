@@ -53,15 +53,17 @@ class AsyncCalculator {
 
   /// Async counterpart to [Calculator.setWeaponZero].
   ///
-  /// The zero-finding itself runs off-isolate (native) or through the
-  /// loaded wasm engine (web); the resulting elevation is then applied to
-  /// [shot] on the caller's isolate, since [shot] is mutated in place and
+  /// The zero-finding itself runs off-isolate (native) or through the loaded wasm engine (web); the resulting
+  /// zero elevation is then applied to [shot] on the caller's isolate, since [shot] is mutated in place and
   /// mutations made inside a spawned isolate would not be visible here.
   Future<Angular> setWeaponZero(Shot shot, Distance zeroDistance) async {
-    final elev = await barrelElevationForTarget(shot, zeroDistance);
-    shot.weapon.zeroElevation = elev;
-    shot.relativeAngle = Angular.radian(0);
-    return elev;
+    shot.checkCant(); // fail before solving
+    final elevation = await barrelElevationForTarget(shot, zeroDistance);
+    final total = Angular(
+      elevation.in_(Unit.radian) + shot.lookAngle.in_(Unit.radian),
+      Unit.radian,
+    );
+    return shot.weapon.zeroElevation = shot.pitchForElevation(total);
   }
 
   /// Async counterpart to [Calculator.fire].

@@ -78,18 +78,13 @@ class Calculator {
     targetDistance,
   );
 
-  /// Zeros the weapon by storing the required barrel elevation in
-  /// [Weapon.zeroElevation] and resetting [shot.relativeAngle] to zero.
+  /// Zeros the weapon: stores in [Weapon.zeroElevation] the pitch at which [shot] hits a target at [zeroDistance]
+  /// (Python's `set_weapon_zero`; with a cant the pitch in the canted sight plane whose elevation is the solver's).
+  /// [Shot.relativeAngle] is not changed.
   ///
-  /// Any subsequent [Shot] that uses the same [Weapon] instance will
-  /// automatically inherit the zero elevation, matching the JS-library
-  /// behaviour where `weapon.zeroElevation` is mutable.
-  Angular setWeaponZero(Shot shot, Distance zeroDistance) {
-    final elev = barrelElevationForTarget(shot, zeroDistance);
-    shot.weapon.zeroElevation = elev;
-    shot.relativeAngle = Angular.radian(0);
-    return elev;
-  }
+  /// Any subsequent [Shot] that uses the same [Weapon] instance inherits the zero elevation.
+  Angular setWeaponZero(Shot shot, Distance zeroDistance) =>
+      calcSetWeaponZero(_engine, method, config, shot, zeroDistance);
 
   /// Fires a shot and returns the full trajectory as a [HitResult].
   ///

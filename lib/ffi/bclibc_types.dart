@@ -129,12 +129,12 @@ class BcConfig {
 
   const BcConfig({
     this.stepMultiplier = 1.0,
-    this.zeroFindingAccuracy = 0.001,
+    this.zeroFindingAccuracy = 0.000005,
     this.minimumVelocity = 50.0,
-    this.maximumDrop = -15000.0,
-    this.maxIterations = 50,
-    this.gravityConstant = -32.17405,
-    this.minimumAltitude = -1000.0,
+    this.maximumDrop = -10000.0,
+    this.maxIterations = 40,
+    this.gravityConstant = -9.80665 / 0.3048,
+    this.minimumAltitude = -1500.0,
     this.relativeTolerance = 1e-6,
     this.absoluteTolerance = 1e-6,
   });
