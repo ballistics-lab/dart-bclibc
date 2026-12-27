@@ -15,32 +15,11 @@ library;
 
 import 'dart:ffi' as ffi;
 
-/// Appends a copy of *item; the capacity doubles when the buffer is full.
-/// @return BCLIBCFFI_OK; BCLIBCFFI_ERR_INVALID_ARGUMENT for a NULL buf or item; BCLIBCFFI_ERR_RUNTIME when the memory
-/// cannot be had or the count would exceed INT32_MAX (the buffer is left as it was).
-@ffi.Native<
-  ffi.Int32 Function(
-    ffi.Pointer<BCLIBCFFI_BaseTrajBuf>,
-    ffi.Pointer<BCLIBCFFI_BaseTrajData>,
-    ffi.Pointer<BCLIBCFFI_Error>,
-  )
->()
-external int BCLIBCFFI_base_traj_buf_append(
-  ffi.Pointer<BCLIBCFFI_BaseTrajBuf> buf,
-  ffi.Pointer<BCLIBCFFI_BaseTrajData> item,
-  ffi.Pointer<BCLIBCFFI_Error> err,
-);
-
-/// Releases the memory; the buffer is empty again and can be reused. NULL is ignored.
-@ffi.Native<ffi.Void Function(ffi.Pointer<BCLIBCFFI_BaseTrajBuf>)>()
-external void BCLIBCFFI_base_traj_buf_free(
-  ffi.Pointer<BCLIBCFFI_BaseTrajBuf> buf,
-);
-
-/// The point where `key` is `value`, through three points (BCLIBC_BaseTrajData::interpolate): every field is
-/// interpolated (PCHIP), except time and mach, which are set to `value` when they are the key.
-/// @return BCLIBCFFI_OK, BCLIBCFFI_ERR_DOMAIN when two of the points have the same key value (f64_0, f64_1 are
-/// the first two key values), BCLIBCFFI_ERR_INVALID_ARGUMENT for a NULL point or an unknown key.
+/// Interpolation of a BaseTrajData field by `key` (no method argument): the step convention of the core's
+/// BaseTrajData::interpolate. The two steps (p0, p1) and (p1, p2) are tried; the step that brackets `value` gives the
+/// cubic Hermite of that step; the 3-point PCHIP interpolates every field only when neither step brackets it. Equal
+/// key values give BCLIBCFFI_ERR_DOMAIN with f64_0, f64_1 = the first two key values. `key` is a
+/// BCLIBCFFI_BaseTrajInterpKey.
 @ffi.Native<
   ffi.Int32 Function(
     ffi.Int32,
@@ -62,571 +41,495 @@ external int BCLIBCFFI_base_traj_interpolate(
   ffi.Pointer<BCLIBCFFI_Error> err,
 );
 
-/// The same through the points idx-1, idx, idx+1 of `steps` (BCLIBC_BaseTrajSeq::interpolate_at). A negative idx
-/// counts from the end; the valid range is [1, count-2].
-/// @return BCLIBCFFI_OK, BCLIBCFFI_ERR_OUT_OF_BOUNDS for an idx outside it (f64_0 = idx after the correction of a
-/// negative one, f64_1 = 1, f64_2 = count-2), BCLIBCFFI_ERR_DOMAIN for equal key values.
-@ffi.Native<
-  ffi.Int32 Function(
-    ffi.Pointer<BCLIBCFFI_BaseTrajData>,
-    ffi.Int32,
-    ffi.Int64,
-    ffi.Int32,
-    ffi.Double,
-    ffi.Pointer<BCLIBCFFI_BaseTrajData>,
-    ffi.Pointer<BCLIBCFFI_Error>,
-  )
->()
-external int BCLIBCFFI_base_traj_interpolate_at(
-  ffi.Pointer<BCLIBCFFI_BaseTrajData> steps,
-  int count,
-  int idx,
-  int key,
-  double value,
-  ffi.Pointer<BCLIBCFFI_BaseTrajData> out,
-  ffi.Pointer<BCLIBCFFI_Error> err,
-);
-
-/// Kinetic energy (ft-lb) from bullet weight (grains) and velocity (fps).
 @ffi.Native<ffi.Double Function(ffi.Double, ffi.Double)>()
 external double BCLIBCFFI_calculate_energy(
-  double bullet_weight_grain,
+  double weight_grain,
   double velocity_fps,
 );
 
-/// Optimal Game Weight from bullet weight (grains) and velocity (fps).
 @ffi.Native<ffi.Double Function(ffi.Double, ffi.Double)>()
 external double BCLIBCFFI_calculate_ogw(
-  double bullet_weight_grain,
+  double weight_grain,
   double velocity_fps,
 );
 
-/// @brief Interpolated step where `key` reaches `value` (3-point PCHIP, or the exact step when one matches).
-///
-/// @param start_from_time Only steps with time >= this are searched; 0 or negative disables it (ignored for TIME).
-/// Fails with BCLIBCFFI_ERR_INTERCEPTION when the value is not inside the stream.
+/// New engine: method NONE, no config, no shot, stats 0. `*out` is NULL on failure (BCLIBCFFI_ERR_RUNTIME: out of memory).
 @ffi.Native<
   ffi.Int32 Function(
-    ffi.Pointer<BCLIBCFFI_BaseTrajData>,
-    ffi.Int32,
-    ffi.Int32,
+    ffi.Pointer<ffi.Pointer<BCLIBCFFI_Engine>>,
+    ffi.Pointer<BCLIBCFFI_Error>,
+  )
+>()
+external int BCLIBCFFI_engine_create(
+  ffi.Pointer<ffi.Pointer<BCLIBCFFI_Engine>> out,
+  ffi.Pointer<BCLIBCFFI_Error> err,
+);
+
+/// NULL-safe; `void(T*)` so a finalizer can use it directly. Any thread; never concurrently with another call on `eng`.
+@ffi.Native<ffi.Void Function(ffi.Pointer<BCLIBCFFI_Engine>)>()
+external void BCLIBCFFI_engine_destroy(ffi.Pointer<BCLIBCFFI_Engine> eng);
+
+/// `hit_out` is nullable.
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<BCLIBCFFI_Engine>,
     ffi.Double,
     ffi.Double,
+    ffi.Double,
+    ffi.Pointer<ffi.Double>,
     ffi.Pointer<BCLIBCFFI_BaseTrajData>,
     ffi.Pointer<BCLIBCFFI_Error>,
   )
 >()
-external int BCLIBCFFI_dense_get_at(
-  ffi.Pointer<BCLIBCFFI_BaseTrajData> steps,
-  int count,
+external int BCLIBCFFI_engine_error_at_distance(
+  ffi.Pointer<BCLIBCFFI_Engine> eng,
+  double angle_rad,
+  double target_x_ft,
+  double target_y_ft,
+  ffi.Pointer<ffi.Double> out_error_ft,
+  ffi.Pointer<BCLIBCFFI_BaseTrajData> hit_out,
+  ffi.Pointer<BCLIBCFFI_Error> err,
+);
+
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<BCLIBCFFI_Engine>,
+    ffi.Pointer<BCLIBCFFI_BaseTrajData>,
+    ffi.Pointer<BCLIBCFFI_Error>,
+  )
+>()
+external int BCLIBCFFI_engine_find_apex(
+  ffi.Pointer<BCLIBCFFI_Engine> eng,
+  ffi.Pointer<BCLIBCFFI_BaseTrajData> apex_out,
+  ffi.Pointer<BCLIBCFFI_Error> err,
+);
+
+/// Golden-section search of the maximum slant range over the elevations [low_angle_deg, high_angle_deg] (degrees).
+/// A bound that is NaN or infinite is rejected for every look angle and cant with BCLIBCFFI_ERR_SOLVER_RUNTIME and the
+/// message "Non-finite integration state (NaN or Inf in position or velocity): check the shot, atmosphere and
+/// configuration inputs" (the text of a non-finite integration). Finite brackets that are empty or reversed are not
+/// errors. For a level or uphill look angle, a bracket whose upper bound is <= 0 degrees, such as (0, 0) or (-5, -1),
+/// answers 0 ft (the shot never rises above the line of sight). For a DOWNHILL look angle that does not hold: a shot
+/// at such elevations crosses the line of sight below the muzzle, and the core returns that real range. With
+/// `cant_angle_rad != 0` the bracket is clipped to the elevations the canted frame can reach. A look angle within
+/// `apex_is_max_range_rad` of vertical answers the apex.
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<BCLIBCFFI_Engine>,
+    ffi.Double,
+    ffi.Double,
+    ffi.Double,
+    ffi.Pointer<BCLIBCFFI_MaxRangeResult>,
+    ffi.Pointer<BCLIBCFFI_Error>,
+  )
+>()
+external int BCLIBCFFI_engine_find_max_range(
+  ffi.Pointer<BCLIBCFFI_Engine> eng,
+  double low_angle_deg,
+  double high_angle_deg,
+  double apex_is_max_range_rad,
+  ffi.Pointer<BCLIBCFFI_MaxRangeResult> out,
+  ffi.Pointer<BCLIBCFFI_Error> err,
+);
+
+/// Ridder's method; `lofted` is 0 or 1 (any non-zero value is read as 1): 0 searches the low (flat) arc, between the
+/// line of sight and the elevation of maximum range; 1 searches the lofted arc, between the elevation of maximum range
+/// and 89.9 degrees. The angle returned is the last evaluated one.
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<BCLIBCFFI_Engine>,
+    ffi.Double,
+    ffi.Int32,
+    ffi.Double,
+    ffi.Double,
+    ffi.Pointer<ffi.Double>,
+    ffi.Pointer<BCLIBCFFI_Error>,
+  )
+>()
+external int BCLIBCFFI_engine_find_zero_angle(
+  ffi.Pointer<BCLIBCFFI_Engine> eng,
+  double distance_ft,
+  int lofted,
+  double apex_is_max_range_rad,
+  double allowed_zero_error_ft,
+  ffi.Pointer<ffi.Double> out_angle_rad,
+  ffi.Pointer<BCLIBCFFI_Error> err,
+);
+
+/// Ridder's method with the terminal point; `lofted` is 0 or 1; `has_point == 0` on a fast path as above.
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<BCLIBCFFI_Engine>,
+    ffi.Double,
+    ffi.Int32,
+    ffi.Double,
+    ffi.Double,
+    ffi.Pointer<BCLIBCFFI_ZeroPointResult>,
+    ffi.Pointer<BCLIBCFFI_Error>,
+  )
+>()
+external int BCLIBCFFI_engine_find_zero_point(
+  ffi.Pointer<BCLIBCFFI_Engine> eng,
+  double distance_ft,
+  int lofted,
+  double apex_is_max_range_rad,
+  double allowed_zero_error_ft,
+  ffi.Pointer<BCLIBCFFI_ZeroPointResult> out,
+  ffi.Pointer<BCLIBCFFI_Error> err,
+);
+
+/// BCLIBCFFI_ERR_LOGIC if the config was never set.
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<BCLIBCFFI_Engine>,
+    ffi.Pointer<BCLIBCFFI_Config>,
+    ffi.Pointer<BCLIBCFFI_Error>,
+  )
+>()
+external int BCLIBCFFI_engine_get_config(
+  ffi.Pointer<BCLIBCFFI_Engine> eng,
+  ffi.Pointer<BCLIBCFFI_Config> out,
+  ffi.Pointer<BCLIBCFFI_Error> err,
+);
+
+/// The method value, or NONE for a NULL `eng` (a NULL engine and an engine whose method is NONE are indistinguishable here).
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<BCLIBCFFI_Engine>)>()
+external int BCLIBCFFI_engine_get_method(ffi.Pointer<BCLIBCFFI_Engine> eng);
+
+/// Live values: `integration_step_count` of the last integration (any operation), accepted/rejected of the integrator's last run.
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<BCLIBCFFI_Engine>,
+    ffi.Pointer<BCLIBCFFI_StepStats>,
+    ffi.Pointer<BCLIBCFFI_Error>,
+  )
+>()
+external int BCLIBCFFI_engine_get_step_stats(
+  ffi.Pointer<BCLIBCFFI_Engine> eng,
+  ffi.Pointer<BCLIBCFFI_StepStats> out,
+  ffi.Pointer<BCLIBCFFI_Error> err,
+);
+
+/// Adaptive methods only: on a fixed method or NONE the core holds no tolerances and this returns
+/// BCLIBCFFI_ERR_INVALID_ARGUMENT, as `set_tolerances` does. The core has no getter for them: the engine keeps a copy
+/// of the values that the core accepted (set to 1e-6 / 1e-6 by every `set_method` with an adaptive method), and this
+/// function reads that copy.
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<BCLIBCFFI_Engine>,
+    ffi.Pointer<ffi.Double>,
+    ffi.Pointer<ffi.Double>,
+    ffi.Pointer<BCLIBCFFI_Error>,
+  )
+>()
+external int BCLIBCFFI_engine_get_tolerances(
+  ffi.Pointer<BCLIBCFFI_Engine> eng,
+  ffi.Pointer<ffi.Double> rtol,
+  ffi.Pointer<ffi.Double> atol,
+  ffi.Pointer<BCLIBCFFI_Error> err,
+);
+
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<BCLIBCFFI_Engine>,
+    ffi.Double,
+    ffi.Double,
+    ffi.Double,
+    ffi.Pointer<BCLIBCFFI_ZeroInit>,
+    ffi.Pointer<BCLIBCFFI_Error>,
+  )
+>()
+external int BCLIBCFFI_engine_init_zero_calculation(
+  ffi.Pointer<BCLIBCFFI_Engine> eng,
+  double distance_ft,
+  double apex_is_max_range_rad,
+  double allowed_zero_error_ft,
+  ffi.Pointer<BCLIBCFFI_ZeroInit> out,
+  ffi.Pointer<BCLIBCFFI_Error> err,
+);
+
+/// Integrates and returns the records filtered by `filter_flags` (a BCLIBCFFI_TrajFlag bitmask; bits that are not a flag,
+/// that is everything outside 0..63 and so any negative value, are ignored: the call behaves as with `filter_flags & 63`).
+/// The core's error is
+/// returned; `*out_records`, `*out_count` and `*out_reason` are first set to NULL / 0 / 0. `*out_records` points
+/// into the engine and is never freed by the caller; NULL with a count of 0 when there are no rows.
+///
+/// Lifetime of `*out_records`, for every call: the core fills a vector that the engine owns, and the engine keeps it
+/// (with its capacity) between calls. The rows stay valid until the next `integrate` on the same `eng`, whether that
+/// one succeeds or fails, or until `engine_destroy`; nothing else invalidates them: not `set_method`, `set_config`,
+/// `set_shot`, `set_tolerances`, a getter, any other operation, nor any sequence call. The rows are overwritten, not
+/// freed, so a pointer kept past the next `integrate` reads other data or freed memory. A wrapper that reads them
+/// while another thread may call `integrate` on the same engine has a use-after-free (see "Thread safety"): copy
+/// them under its own lock. Because the capacity is retained, an engine that once integrated a very dense trajectory
+/// keeps that memory until it is destroyed.
+///
+/// `*out_reason` is a BCLIBCFFI_TerminationReason. On BCLIBCFFI_OK it is one of TARGET_RANGE_REACHED (1),
+/// MINIMUM_VELOCITY_REACHED (2), MAXIMUM_DROP_REACHED (3), MINIMUM_ALTITUDE_REACHED (4): the integration loops run
+/// until a terminator sets one of them (a `calc_step <= 0` that reaches an integrator ends with 2), and an error is
+/// returned as a status, never as a reason. NO_TERMINATE (0) and HANDLER_REQUESTED_STOP (5) are not returned here
+/// (5 is set only by the single-point and zero-crossing handlers of `integrate_at`, `find_apex` and the searches,
+/// whose reason is not reported). A wrapper treats any other value as an error, not as a normal end, and decides for
+/// itself which of 1..4 it reports as a range error. `dense` (nullable): the accepted-step stream is APPENDED to the
+/// sequence in place, without a copy (a second integrate into the same sequence appends again; the caller creates a
+/// fresh one for a fresh stream); a FAILING integrate leaves the partial stream it had appended up to the failure
+/// (nothing is rolled back), which the caller ignores or destroys.
+///
+/// `range_limit_ft` is the horizontal x (downrange) at which the integration stops, in feet (not the slant range; the
+/// range limit is not tested before the third step). `range_step_ft` (feet of x) and `time_step` (seconds) are the
+/// intervals at which RECORDS are sampled into the output, not the integration step (that is `Shot.calc_step`): a
+/// value `<= 0` or NaN disables that sampling (a NaN `time_step` still flags the first row RANGE).
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<BCLIBCFFI_Engine>,
+    ffi.Double,
+    ffi.Double,
+    ffi.Double,
+    ffi.Int32,
+    ffi.Pointer<BCLIBCFFI_TrajSeq>,
+    ffi.Pointer<ffi.Pointer<BCLIBCFFI_TrajectoryData>>,
+    ffi.Pointer<ffi.Int32>,
+    ffi.Pointer<ffi.Int32>,
+    ffi.Pointer<BCLIBCFFI_Error>,
+  )
+>()
+external int BCLIBCFFI_engine_integrate(
+  ffi.Pointer<BCLIBCFFI_Engine> eng,
+  double range_limit_ft,
+  double range_step_ft,
+  double time_step,
+  int filter_flags,
+  ffi.Pointer<BCLIBCFFI_TrajSeq> dense,
+  ffi.Pointer<ffi.Pointer<BCLIBCFFI_TrajectoryData>> out_records,
+  ffi.Pointer<ffi.Int32> out_count,
+  ffi.Pointer<ffi.Int32> out_reason,
+  ffi.Pointer<BCLIBCFFI_Error> err,
+);
+
+/// `key` is a BCLIBCFFI_BaseTrajInterpKey (0..7); another value is INVALID_ARGUMENT ("unknown key"), checked after the NULL arguments and the "call set_config/set_shot first" test, like the gravity. On BCLIBCFFI_ERR_INTERCEPTION, err->raw_data and err->full_data hold the last valid point.
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<BCLIBCFFI_Engine>,
+    ffi.Int32,
+    ffi.Double,
+    ffi.Pointer<BCLIBCFFI_BaseTrajData>,
+    ffi.Pointer<BCLIBCFFI_TrajectoryData>,
+    ffi.Pointer<BCLIBCFFI_Error>,
+  )
+>()
+external int BCLIBCFFI_engine_integrate_at(
+  ffi.Pointer<BCLIBCFFI_Engine> eng,
   int key,
-  double value,
-  double start_from_time,
-  ffi.Pointer<BCLIBCFFI_BaseTrajData> out,
+  double target_value,
+  ffi.Pointer<BCLIBCFFI_BaseTrajData> raw_out,
+  ffi.Pointer<BCLIBCFFI_TrajectoryData> full_out,
   ffi.Pointer<BCLIBCFFI_Error> err,
 );
 
-/// Interpolated step where the slant height (height above the line of sight at look_angle_rad) reaches `value`.
 @ffi.Native<
   ffi.Int32 Function(
-    ffi.Pointer<BCLIBCFFI_BaseTrajData>,
-    ffi.Int32,
-    ffi.Double,
-    ffi.Double,
-    ffi.Pointer<BCLIBCFFI_BaseTrajData>,
-    ffi.Pointer<BCLIBCFFI_Error>,
-  )
->()
-external int BCLIBCFFI_dense_get_at_slant_height(
-  ffi.Pointer<BCLIBCFFI_BaseTrajData> steps,
-  int count,
-  double look_angle_rad,
-  double value,
-  ffi.Pointer<BCLIBCFFI_BaseTrajData> out,
-  ffi.Pointer<BCLIBCFFI_Error> err,
-);
-
-/// BCLIBCFFI_error_at_distance_shot() with per-call tolerances and step statistics.
-@ffi.Native<
-  ffi.Int32 Function(
-    ffi.Pointer<BCLIBCFFI_Shot>,
-    ffi.Int32,
-    ffi.Double,
-    ffi.Double,
-    ffi.Double,
-    ffi.Double,
+    ffi.Pointer<BCLIBCFFI_Engine>,
     ffi.Double,
     ffi.Pointer<ffi.Double>,
-    ffi.Pointer<BCLIBCFFI_BaseTrajData>,
-    ffi.Pointer<BCLIBCFFI_StepStats>,
     ffi.Pointer<BCLIBCFFI_Error>,
   )
 >()
-external int BCLIBCFFI_error_at_distance_adaptive_shot(
-  ffi.Pointer<BCLIBCFFI_Shot> shot,
-  int method,
-  double relative_tolerance,
-  double absolute_tolerance,
+external int BCLIBCFFI_engine_range_for_angle(
+  ffi.Pointer<BCLIBCFFI_Engine> eng,
   double angle_rad,
-  double target_x_ft,
-  double target_y_ft,
-  ffi.Pointer<ffi.Double> out_error_ft,
-  ffi.Pointer<BCLIBCFFI_BaseTrajData> out_hit,
-  ffi.Pointer<BCLIBCFFI_StepStats> out_stats,
+  ffi.Pointer<ffi.Double> out_slant_range_ft,
   ffi.Pointer<BCLIBCFFI_Error> err,
 );
 
-/// @brief Vertical error of a shot fired at angle_rad, measured where x reaches target_x_ft:
-/// (hit.y - target_y_ft) - |hit.x - target_x_ft|.
-///
-/// When the trajectory ends before target_x_ft (minimum velocity, maximum drop or minimum altitude) the error is
-/// measured at its last point instead: it is still finite and signed (a shot that falls short is negative), which
-/// is what a zero search needs to bracket. Fails with BCLIBCFFI_ERR_SOLVER_RUNTIME only when nothing was
-/// integrated.
-///
-/// The shot's limits (config) apply as given. The zero solvers widen cMaximumDrop and cMinimumAltitude and drop
-/// cMinimumVelocity for their own searches; to reproduce one of their evaluations, do the same.
-///
-/// @param out_hit Optional. The interpolated point at target_x_ft, or the last point of a trajectory that ended
-/// before it.
+/// Stores the config and the gravity vector (0, cGravityConstant, 0). No validation here; the operations validate gravity.
 @ffi.Native<
   ffi.Int32 Function(
+    ffi.Pointer<BCLIBCFFI_Engine>,
+    ffi.Pointer<BCLIBCFFI_Config>,
+    ffi.Pointer<BCLIBCFFI_Error>,
+  )
+>()
+external int BCLIBCFFI_engine_set_config(
+  ffi.Pointer<BCLIBCFFI_Engine> eng,
+  ffi.Pointer<BCLIBCFFI_Config> cfg,
+  ffi.Pointer<BCLIBCFFI_Error> err,
+);
+
+/// Installs the integrate function (fixed methods) or a fresh integrator held in the engine (adaptive methods,
+/// tolerances 1e-6 / 1e-6); NONE empties it. An unknown value gives BCLIBCFFI_ERR_INVALID_ARGUMENT and leaves the engine unchanged.
+/// Every call with an adaptive method builds a fresh integrator, so it RESETS the tolerances to 1e-6 / 1e-6 (also when
+/// the method is the one already set): call `BCLIBCFFI_engine_set_tolerances` after `set_method`, not before. A
+/// `calc_step` that `set_shot` already resolved from the previous method is NOT recomputed (see `set_shot`).
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<BCLIBCFFI_Engine>,
+    ffi.Int32,
+    ffi.Pointer<BCLIBCFFI_Error>,
+  )
+>()
+external int BCLIBCFFI_engine_set_method(
+  ffi.Pointer<BCLIBCFFI_Engine> eng,
+  int method,
+  ffi.Pointer<BCLIBCFFI_Error> err,
+);
+
+/// Builds the engine's shot from `shot` (the core's shot conversion: PCHIP drag curve, Mach list, wind sock,
+/// Miller stability coefficient). The caller's arrays are read during the call only. A `calc_step <= 0` or NaN needs
+/// `set_config` first (BCLIBCFFI_ERR_LOGIC otherwise, with a message "BCLIBCFFI_engine_set_shot: <reason>"); an
+/// explicit `calc_step > 0` needs no config: `set_shot` succeeds without one, and every operation then returns
+/// BCLIBCFFI_ERR_LOGIC ("call set_config/set_shot first") until `set_config` has succeeded. On failure the previous shot is kept (so does a failed
+/// `set_shot` leave the aim of the previous shot, including any aim a search overwrote). A drag table of fewer
+/// than 2 points gives BCLIBCFFI_ERR_INVALID_ARGUMENT.
+///
+/// A `calc_step` that is `<= 0` or NaN is resolved HERE, once, with the method and the config that are current at
+/// this moment (method default times `cStepMultiplier`; with the method NONE the RK4 default 0.0025 applies). A later `set_method` or `set_config` does NOT recompute it: call `set_shot` again after
+/// changing either.
+///
+/// Input contract of the shot (checked here, before the core is called; each violation gives
+/// BCLIBCFFI_ERR_INVALID_ARGUMENT and leaves the previous shot): `drag_table_size >= 2`; `mach_data` and `cd_data`
+/// non-NULL; `wind_count >= 0`; `winds` non-NULL when `wind_count > 0`.
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<BCLIBCFFI_Engine>,
     ffi.Pointer<BCLIBCFFI_Shot>,
+    ffi.Pointer<BCLIBCFFI_Error>,
+  )
+>()
+external int BCLIBCFFI_engine_set_shot(
+  ffi.Pointer<BCLIBCFFI_Engine> eng,
+  ffi.Pointer<BCLIBCFFI_Shot> shot,
+  ffi.Pointer<BCLIBCFFI_Error> err,
+);
+
+/// Adaptive methods only (else BCLIBCFFI_ERR_INVALID_ARGUMENT); `rtol` first, then `atol`, each validated by the core
+/// (`rtol` finite and > 0, `atol` finite and >= 0; an invalid `rtol` leaves both unchanged, an invalid `atol` leaves `rtol` already set).
+/// `set_method` resets them to 1e-6 / 1e-6.
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<BCLIBCFFI_Engine>,
     ffi.Double,
     ffi.Double,
-    ffi.Double,
-    ffi.Pointer<ffi.Double>,
+    ffi.Pointer<BCLIBCFFI_Error>,
+  )
+>()
+external int BCLIBCFFI_engine_set_tolerances(
+  ffi.Pointer<BCLIBCFFI_Engine> eng,
+  double rtol,
+  double atol,
+  ffi.Pointer<BCLIBCFFI_Error> err,
+);
+
+/// The core's TrajectoryData::from_base(shot, raw, flag). Needs a shot. `raw->mach` is the local speed of sound in
+/// ft/s (see BCLIBCFFI_BaseTrajData); a value of exactly 0 is "not given" and the speed of sound is computed from the
+/// altitude `raw->py`, so the record's Mach number is `|v| / that speed`. `flag` is a BCLIBCFFI_TrajFlag bitmask: bits
+/// that are not a flag (everything outside 0..63, negative values included) are ignored, so the record carries
+/// `flag & 63`.
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<BCLIBCFFI_Engine>,
     ffi.Pointer<BCLIBCFFI_BaseTrajData>,
-    ffi.Pointer<BCLIBCFFI_Error>,
-  )
->()
-external int BCLIBCFFI_error_at_distance_shot(
-  ffi.Pointer<BCLIBCFFI_Shot> shot,
-  double angle_rad,
-  double target_x_ft,
-  double target_y_ft,
-  ffi.Pointer<ffi.Double> out_error_ft,
-  ffi.Pointer<BCLIBCFFI_BaseTrajData> out_hit,
-  ffi.Pointer<BCLIBCFFI_Error> err,
-);
-
-/// Find the apex (highest point) of the trajectory.
-/// @return BCLIBCFFI_OK on success, error code otherwise (fills *err).
-@ffi.Native<
-  ffi.Int32 Function(
-    ffi.Pointer<BCLIBCFFI_ShotProps>,
+    ffi.Int32,
     ffi.Pointer<BCLIBCFFI_TrajectoryData>,
     ffi.Pointer<BCLIBCFFI_Error>,
   )
 >()
-external int BCLIBCFFI_find_apex(
-  ffi.Pointer<BCLIBCFFI_ShotProps> props,
+external int BCLIBCFFI_engine_trajectory_data_from_base(
+  ffi.Pointer<BCLIBCFFI_Engine> eng,
+  ffi.Pointer<BCLIBCFFI_BaseTrajData> raw,
+  int flag,
   ffi.Pointer<BCLIBCFFI_TrajectoryData> out,
   ffi.Pointer<BCLIBCFFI_Error> err,
 );
 
-/// Apex point, with per-call tolerances.
+/// Newton's method only.
 @ffi.Native<
   ffi.Int32 Function(
-    ffi.Pointer<BCLIBCFFI_Shot>,
-    ffi.Int32,
+    ffi.Pointer<BCLIBCFFI_Engine>,
     ffi.Double,
     ffi.Double,
-    ffi.Pointer<BCLIBCFFI_TrajectoryData>,
-    ffi.Pointer<BCLIBCFFI_StepStats>,
-    ffi.Pointer<BCLIBCFFI_Error>,
-  )
->()
-external int BCLIBCFFI_find_apex_adaptive_shot(
-  ffi.Pointer<BCLIBCFFI_Shot> shot,
-  int method,
-  double relative_tolerance,
-  double absolute_tolerance,
-  ffi.Pointer<BCLIBCFFI_TrajectoryData> out,
-  ffi.Pointer<BCLIBCFFI_StepStats> out_stats,
-  ffi.Pointer<BCLIBCFFI_Error> err,
-);
-
-/// Find the apex of the trajectory.
-/// All physics/unit conversion is performed inside C++ via BCLIBCFFI_Shot::to_shot_props().
-@ffi.Native<
-  ffi.Int32 Function(
-    ffi.Pointer<BCLIBCFFI_Shot>,
-    ffi.Pointer<BCLIBCFFI_TrajectoryData>,
-    ffi.Pointer<BCLIBCFFI_Error>,
-  )
->()
-external int BCLIBCFFI_find_apex_shot(
-  ffi.Pointer<BCLIBCFFI_Shot> shot,
-  ffi.Pointer<BCLIBCFFI_TrajectoryData> out,
-  ffi.Pointer<BCLIBCFFI_Error> err,
-);
-
-/// Find the maximum range and corresponding angle.
-/// @param low_angle_deg   Lower search bound (degrees).
-/// @param high_angle_deg  Upper search bound (degrees).
-@ffi.Native<
-  ffi.Int32 Function(
-    ffi.Pointer<BCLIBCFFI_ShotProps>,
-    ffi.Double,
-    ffi.Double,
-    ffi.Pointer<BCLIBCFFI_MaxRangeResult>,
-    ffi.Pointer<BCLIBCFFI_Error>,
-  )
->()
-external int BCLIBCFFI_find_max_range(
-  ffi.Pointer<BCLIBCFFI_ShotProps> props,
-  double low_angle_deg,
-  double high_angle_deg,
-  ffi.Pointer<BCLIBCFFI_MaxRangeResult> out,
-  ffi.Pointer<BCLIBCFFI_Error> err,
-);
-
-/// Maximum range and its launch angle within [low_angle_deg, high_angle_deg], with per-call tolerances.
-@ffi.Native<
-  ffi.Int32 Function(
-    ffi.Pointer<BCLIBCFFI_Shot>,
-    ffi.Int32,
-    ffi.Double,
-    ffi.Double,
-    ffi.Double,
-    ffi.Double,
-    ffi.Pointer<BCLIBCFFI_MaxRangeResult>,
-    ffi.Pointer<BCLIBCFFI_StepStats>,
-    ffi.Pointer<BCLIBCFFI_Error>,
-  )
->()
-external int BCLIBCFFI_find_max_range_adaptive_shot(
-  ffi.Pointer<BCLIBCFFI_Shot> shot,
-  int method,
-  double relative_tolerance,
-  double absolute_tolerance,
-  double low_angle_deg,
-  double high_angle_deg,
-  ffi.Pointer<BCLIBCFFI_MaxRangeResult> out,
-  ffi.Pointer<BCLIBCFFI_StepStats> out_stats,
-  ffi.Pointer<BCLIBCFFI_Error> err,
-);
-
-@ffi.Native<
-  ffi.Int32 Function(
-    ffi.Pointer<BCLIBCFFI_Shot>,
-    ffi.Double,
-    ffi.Double,
-    ffi.Pointer<BCLIBCFFI_MaxRangeResult>,
-    ffi.Pointer<BCLIBCFFI_Error>,
-  )
->()
-external int BCLIBCFFI_find_max_range_shot(
-  ffi.Pointer<BCLIBCFFI_Shot> shot,
-  double low_angle_deg,
-  double high_angle_deg,
-  ffi.Pointer<BCLIBCFFI_MaxRangeResult> out,
-  ffi.Pointer<BCLIBCFFI_Error> err,
-);
-
-/// Find the barrel elevation angle to zero at the given distance.
-/// @param distance_ft     Slant distance to target (ft).
-/// @param out_angle_rad   Output: barrel elevation (radians).
-@ffi.Native<
-  ffi.Int32 Function(
-    ffi.Pointer<BCLIBCFFI_ShotProps>,
     ffi.Double,
     ffi.Pointer<ffi.Double>,
     ffi.Pointer<BCLIBCFFI_Error>,
   )
 >()
-external int BCLIBCFFI_find_zero_angle(
-  ffi.Pointer<BCLIBCFFI_ShotProps> props,
+external int BCLIBCFFI_engine_zero_angle(
+  ffi.Pointer<BCLIBCFFI_Engine> eng,
   double distance_ft,
+  double apex_is_max_range_rad,
+  double allowed_zero_error_ft,
   ffi.Pointer<ffi.Double> out_angle_rad,
   ffi.Pointer<BCLIBCFFI_Error> err,
 );
 
-/// Barrel elevation that hits the sight line at distance_ft, with per-call tolerances.
+/// Newton's method with Ridder's fallback.
 @ffi.Native<
   ffi.Int32 Function(
-    ffi.Pointer<BCLIBCFFI_Shot>,
-    ffi.Int32,
+    ffi.Pointer<BCLIBCFFI_Engine>,
     ffi.Double,
     ffi.Double,
-    ffi.Double,
-    ffi.Pointer<ffi.Double>,
-    ffi.Pointer<BCLIBCFFI_StepStats>,
-    ffi.Pointer<BCLIBCFFI_Error>,
-  )
->()
-external int BCLIBCFFI_find_zero_angle_adaptive_shot(
-  ffi.Pointer<BCLIBCFFI_Shot> shot,
-  int method,
-  double relative_tolerance,
-  double absolute_tolerance,
-  double distance_ft,
-  ffi.Pointer<ffi.Double> out_angle_rad,
-  ffi.Pointer<BCLIBCFFI_StepStats> out_stats,
-  ffi.Pointer<BCLIBCFFI_Error> err,
-);
-
-/// BCLIBCFFI_find_zero_angle_lofted_shot() with per-call tolerances and step statistics (adaptive method).
-@ffi.Native<
-  ffi.Int32 Function(
-    ffi.Pointer<BCLIBCFFI_Shot>,
-    ffi.Int32,
-    ffi.Double,
-    ffi.Double,
-    ffi.Double,
-    ffi.Int32,
-    ffi.Pointer<ffi.Double>,
-    ffi.Pointer<BCLIBCFFI_StepStats>,
-    ffi.Pointer<BCLIBCFFI_Error>,
-  )
->()
-external int BCLIBCFFI_find_zero_angle_lofted_adaptive_shot(
-  ffi.Pointer<BCLIBCFFI_Shot> shot,
-  int method,
-  double relative_tolerance,
-  double absolute_tolerance,
-  double distance_ft,
-  int lofted,
-  ffi.Pointer<ffi.Double> out_angle_rad,
-  ffi.Pointer<BCLIBCFFI_StepStats> out_stats,
-  ffi.Pointer<BCLIBCFFI_Error> err,
-);
-
-/// @brief Barrel elevation for a zero at distance_ft; lofted != 0 selects the higher trajectory (the lofted
-/// solver), lofted == 0 the lower one. Fixed-step method (shot->method).
-@ffi.Native<
-  ffi.Int32 Function(
-    ffi.Pointer<BCLIBCFFI_Shot>,
-    ffi.Double,
-    ffi.Int32,
-    ffi.Pointer<ffi.Double>,
-    ffi.Pointer<BCLIBCFFI_Error>,
-  )
->()
-external int BCLIBCFFI_find_zero_angle_lofted_shot(
-  ffi.Pointer<BCLIBCFFI_Shot> shot,
-  double distance_ft,
-  int lofted,
-  ffi.Pointer<ffi.Double> out_angle_rad,
-  ffi.Pointer<BCLIBCFFI_Error> err,
-);
-
-/// BCLIBCFFI_find_zero_angle_newton_shot() with per-call tolerances and step statistics.
-@ffi.Native<
-  ffi.Int32 Function(
-    ffi.Pointer<BCLIBCFFI_Shot>,
-    ffi.Int32,
-    ffi.Double,
-    ffi.Double,
-    ffi.Double,
-    ffi.Pointer<ffi.Double>,
-    ffi.Pointer<BCLIBCFFI_StepStats>,
-    ffi.Pointer<BCLIBCFFI_Error>,
-  )
->()
-external int BCLIBCFFI_find_zero_angle_newton_adaptive_shot(
-  ffi.Pointer<BCLIBCFFI_Shot> shot,
-  int method,
-  double relative_tolerance,
-  double absolute_tolerance,
-  double distance_ft,
-  ffi.Pointer<ffi.Double> out_angle_rad,
-  ffi.Pointer<BCLIBCFFI_StepStats> out_stats,
-  ffi.Pointer<BCLIBCFFI_Error> err,
-);
-
-/// @brief Zero angle for distance_ft by Newton's method only (BCLIBCFFI_find_zero_angle_shot() adds the Ridder
-/// fallback). Fails with BCLIBCFFI_ERR_ZERO_FINDING when it does not converge.
-@ffi.Native<
-  ffi.Int32 Function(
-    ffi.Pointer<BCLIBCFFI_Shot>,
     ffi.Double,
     ffi.Pointer<ffi.Double>,
     ffi.Pointer<BCLIBCFFI_Error>,
   )
 >()
-external int BCLIBCFFI_find_zero_angle_newton_shot(
-  ffi.Pointer<BCLIBCFFI_Shot> shot,
+external int BCLIBCFFI_engine_zero_angle_with_fallback(
+  ffi.Pointer<BCLIBCFFI_Engine> eng,
   double distance_ft,
+  double apex_is_max_range_rad,
+  double allowed_zero_error_ft,
   ffi.Pointer<ffi.Double> out_angle_rad,
   ffi.Pointer<BCLIBCFFI_Error> err,
 );
 
+/// BCLIBCFFI_OK with `has_point == 0` on a fast path (the core's result); the wrapper decides what to do.
 @ffi.Native<
   ffi.Int32 Function(
-    ffi.Pointer<BCLIBCFFI_Shot>,
+    ffi.Pointer<BCLIBCFFI_Engine>,
     ffi.Double,
-    ffi.Pointer<ffi.Double>,
-    ffi.Pointer<BCLIBCFFI_Error>,
-  )
->()
-external int BCLIBCFFI_find_zero_angle_shot(
-  ffi.Pointer<BCLIBCFFI_Shot> shot,
-  double distance_ft,
-  ffi.Pointer<ffi.Double> out_angle_rad,
-  ffi.Pointer<BCLIBCFFI_Error> err,
-);
-
-/// @brief Find the lower zero and its terminal trajectory point.
-///
-/// Uses the Newton solver with Ridder's fallback. The returned point is
-/// captured from the successful solve, so no final trajectory integration
-/// is performed.
-///
-/// @param props        Pre-computed shot properties.
-/// @param distance_ft  Slant distance to the target (ft).
-/// @param out          Output zero angle and terminal RANGE point.
-/// @param err          Error details when the return value is not OK.
-/// @return BCLIBCFFI_OK on success; an error status otherwise.
-@ffi.Native<
-  ffi.Int32 Function(
-    ffi.Pointer<BCLIBCFFI_ShotProps>,
+    ffi.Double,
     ffi.Double,
     ffi.Pointer<BCLIBCFFI_ZeroPointResult>,
     ffi.Pointer<BCLIBCFFI_Error>,
   )
 >()
-external int BCLIBCFFI_find_zero_point(
-  ffi.Pointer<BCLIBCFFI_ShotProps> props,
+external int BCLIBCFFI_engine_zero_point_with_fallback(
+  ffi.Pointer<BCLIBCFFI_Engine> eng,
   double distance_ft,
+  double apex_is_max_range_rad,
+  double allowed_zero_error_ft,
   ffi.Pointer<BCLIBCFFI_ZeroPointResult> out,
   ffi.Pointer<BCLIBCFFI_Error> err,
 );
 
-/// Lower zero and its terminal RANGE point, with per-call tolerances.
-@ffi.Native<
-  ffi.Int32 Function(
-    ffi.Pointer<BCLIBCFFI_Shot>,
-    ffi.Int32,
-    ffi.Double,
-    ffi.Double,
-    ffi.Double,
-    ffi.Pointer<BCLIBCFFI_ZeroPointResult>,
-    ffi.Pointer<BCLIBCFFI_StepStats>,
-    ffi.Pointer<BCLIBCFFI_Error>,
-  )
->()
-external int BCLIBCFFI_find_zero_point_adaptive_shot(
-  ffi.Pointer<BCLIBCFFI_Shot> shot,
-  int method,
-  double relative_tolerance,
-  double absolute_tolerance,
-  double distance_ft,
-  ffi.Pointer<BCLIBCFFI_ZeroPointResult> out,
-  ffi.Pointer<BCLIBCFFI_StepStats> out_stats,
-  ffi.Pointer<BCLIBCFFI_Error> err,
-);
-
-/// BCLIBCFFI_find_zero_point_lofted_shot() with per-call tolerances and step statistics (adaptive method).
-@ffi.Native<
-  ffi.Int32 Function(
-    ffi.Pointer<BCLIBCFFI_Shot>,
-    ffi.Int32,
-    ffi.Double,
-    ffi.Double,
-    ffi.Double,
-    ffi.Int32,
-    ffi.Pointer<BCLIBCFFI_ZeroPointResult>,
-    ffi.Pointer<BCLIBCFFI_StepStats>,
-    ffi.Pointer<BCLIBCFFI_Error>,
-  )
->()
-external int BCLIBCFFI_find_zero_point_lofted_adaptive_shot(
-  ffi.Pointer<BCLIBCFFI_Shot> shot,
-  int method,
-  double relative_tolerance,
-  double absolute_tolerance,
-  double distance_ft,
-  int lofted,
-  ffi.Pointer<BCLIBCFFI_ZeroPointResult> out,
-  ffi.Pointer<BCLIBCFFI_StepStats> out_stats,
-  ffi.Pointer<BCLIBCFFI_Error> err,
-);
-
-/// @brief Zero angle and terminal point for a zero at distance_ft; lofted selects the higher trajectory.
-/// Fixed-step method (shot->method).
-@ffi.Native<
-  ffi.Int32 Function(
-    ffi.Pointer<BCLIBCFFI_Shot>,
-    ffi.Double,
-    ffi.Int32,
-    ffi.Pointer<BCLIBCFFI_ZeroPointResult>,
-    ffi.Pointer<BCLIBCFFI_Error>,
-  )
->()
-external int BCLIBCFFI_find_zero_point_lofted_shot(
-  ffi.Pointer<BCLIBCFFI_Shot> shot,
-  double distance_ft,
-  int lofted,
-  ffi.Pointer<BCLIBCFFI_ZeroPointResult> out,
-  ffi.Pointer<BCLIBCFFI_Error> err,
-);
-
-/// @brief Find the lower zero for a user-facing shot and its terminal point.
-///
-/// Converts `shot` to engine properties, then uses the Newton solver with
-/// Ridder's fallback. The returned point is captured from the successful
-/// solve, so no final trajectory integration is performed.
-///
-/// @param shot         User-facing shot descriptor.
-/// @param distance_ft  Slant distance to the target (ft).
-/// @param out          Output zero angle and terminal RANGE point.
-/// @param err          Error details when the return value is not OK.
-/// @return BCLIBCFFI_OK on success; an error status otherwise.
-@ffi.Native<
-  ffi.Int32 Function(
-    ffi.Pointer<BCLIBCFFI_Shot>,
-    ffi.Double,
-    ffi.Pointer<BCLIBCFFI_ZeroPointResult>,
-    ffi.Pointer<BCLIBCFFI_Error>,
-  )
->()
-external int BCLIBCFFI_find_zero_point_shot(
-  ffi.Pointer<BCLIBCFFI_Shot> shot,
-  double distance_ft,
-  ffi.Pointer<BCLIBCFFI_ZeroPointResult> out,
-  ffi.Pointer<BCLIBCFFI_Error> err,
-);
-
-/// Free a dense-step array allocated by BCLIBCFFI_integrate_adaptive_shot().
-@ffi.Native<ffi.Void Function(ffi.Pointer<BCLIBCFFI_BaseTrajData>)>()
-external void BCLIBCFFI_free_base_trajectory(
-  ffi.Pointer<BCLIBCFFI_BaseTrajData> steps,
-);
-
-/// Free a trajectory array allocated by BCLIBCFFI_integrate().
-@ffi.Native<ffi.Void Function(ffi.Pointer<BCLIBCFFI_TrajectoryData>)>()
-external void BCLIBCFFI_free_trajectory(
-  ffi.Pointer<BCLIBCFFI_TrajectoryData> records,
-);
-
-/// Angular correction (radians) to hit target at distance with given offset.
 @ffi.Native<ffi.Double Function(ffi.Double, ffi.Double)>()
 external double BCLIBCFFI_get_correction(double distance_ft, double offset_ft);
 
-/// Fills `out` with byte sizes/offsets for every BCLIBCFFI_Shot-family
-/// struct field consumed by a hand-written (non-Embind) JS/wasm binding,
-/// computed via sizeof()/offsetof() by whichever compiler builds this
-/// library — so a JS-side binding never has to hardcode/guess struct
-/// layout. See bclibc_ffi.cpp for the fixed field order this fills: the
-/// structs in the order they were added to the ABI, each as its size and the
-/// offsets of its fields, the newest at the end (BCLIBCFFI_StepStats,
-/// BCLIBCFFI_ZeroInit, BCLIBCFFI_BaseTrajBuf). A struct added later is appended, so no offset moves.
-/// The size of BCLIBCFFI_TrajectoryData in it is the one to use: it is 128 or 124 bytes by the platform.
+/// Layout introspection: an index and self-consistency aid only (the offsets above are the contract).
 ///
-/// @param out      Caller-allocated buffer of at least BCLIBCFFI_LAYOUT_FIELD_COUNT int32s.
-/// @param out_len  Capacity of `out`, in int32 elements.
-/// @return Number of int32s written (== BCLIBCFFI_LAYOUT_FIELD_COUNT), or
-/// -1 if out_len is too small.
+/// Writes, for every struct in this order, `sizeof` and then the `offsetof` of every member in declaration order,
+/// reserved members and nested struct members included, a char array counted once (a positional list of int32_t):
+/// BaseTrajData (1 + 8), TrajectoryData (1 + 17), Error (1 + 10), Config (1 + 8), Wind (1 + 4), Shot (1 + 23),
+/// MaxRangeResult (1 + 2), ZeroPointResult (1 + 4), ZeroInit (1 + 7), StepStats (1 + 4).
+///
+/// Growth: the table is append-only within a major version. Structs never grow (see "Versioning and growth"), so no
+/// value of the table moves; a struct that a later minor version adds is appended after StepStats, and the count the
+/// library returns grows with it. A consumer compares the first `BCLIBCFFI_LAYOUT_FIELD_COUNT` values of the header
+/// it was built from and ignores any further values of a newer library; a library that returns fewer values than the
+/// consumer's count is older than the consumer expects.
+///
+/// @param out      Buffer of at least `out_len` int32 elements; nullable (with any `out_len`): a NULL `out` writes
+/// nothing and still returns the count, which is how a caller asks for the size of the table.
+/// @param out_len  Capacity of `out`; a negative value counts as 0.
+/// @return The library's table length, always (no status, no error: this function has no `err`); it writes
+/// min(out_len, that length) values.
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ffi.Int32>, ffi.Int32)>()
 external int BCLIBCFFI_get_layout(ffi.Pointer<ffi.Int32> out, int out_len);
 
-/// @brief Returns the library version string.
+/// The library version: a static string, never freed. It starts with "MAJOR.MINOR.PATCH" of the ABI
+/// (BCLIBCFFI_ABI_VERSION_*), optionally followed by a build suffix (for example a git describe tail); the prefix is
+/// guaranteed from the `v3.0.0` tag on (see "Versioning and growth" for what a wrapper compares).
 @ffi.Native<ffi.Pointer<ffi.Char> Function()>()
 external ffi.Pointer<ffi.Char> BCLIBCFFI_get_version();
 
-/// Cubic Hermite polynomial through (xk, yk) and (xk1, yk1) with slopes mk and mk1, at x.
 @ffi.Native<
   ffi.Double Function(
     ffi.Double,
@@ -648,216 +551,8 @@ external double BCLIBCFFI_hermite(
   double mk1,
 );
 
-/// Integrate trajectory and return filtered records.
-///
-/// On success *out_records points to a heap-allocated BCLIBCFFI_TrajectoryData array
-/// of length *out_count.  Call BCLIBCFFI_free_trajectory() to release it.
-@ffi.Native<
-  ffi.Int32 Function(
-    ffi.Pointer<BCLIBCFFI_ShotProps>,
-    ffi.Pointer<BCLIBCFFI_TrajectoryRequest>,
-    ffi.Pointer<ffi.Pointer<BCLIBCFFI_TrajectoryData>>,
-    ffi.Pointer<ffi.Int32>,
-    ffi.Pointer<ffi.Int32>,
-    ffi.Pointer<BCLIBCFFI_Error>,
-  )
->()
-external int BCLIBCFFI_integrate(
-  ffi.Pointer<BCLIBCFFI_ShotProps> props,
-  ffi.Pointer<BCLIBCFFI_TrajectoryRequest> request,
-  ffi.Pointer<ffi.Pointer<BCLIBCFFI_TrajectoryData>> out_records,
-  ffi.Pointer<ffi.Int32> out_count,
-  ffi.Pointer<ffi.Int32> out_reason,
-  ffi.Pointer<BCLIBCFFI_Error> err,
-);
-
-/// @brief Integrate with per-call tolerances, optionally returning the accepted-step stream.
-///
-/// On success *out_records (and *out_dense when want_dense != 0) point to heap arrays of
-/// *out_count (and *out_dense_count) elements. Release them with BCLIBCFFI_free_trajectory() and
-/// BCLIBCFFI_free_base_trajectory(). *out_dense is NULL when want_dense == 0.
-///
-/// @param out_stats Optional. Filled even when the integration fails (step counts so far).
-@ffi.Native<
-  ffi.Int32 Function(
-    ffi.Pointer<BCLIBCFFI_Shot>,
-    ffi.Int32,
-    ffi.Double,
-    ffi.Double,
-    ffi.Pointer<BCLIBCFFI_TrajectoryRequest>,
-    ffi.Int32,
-    ffi.Pointer<ffi.Pointer<BCLIBCFFI_TrajectoryData>>,
-    ffi.Pointer<ffi.Int32>,
-    ffi.Pointer<ffi.Pointer<BCLIBCFFI_BaseTrajData>>,
-    ffi.Pointer<ffi.Int32>,
-    ffi.Pointer<ffi.Int32>,
-    ffi.Pointer<BCLIBCFFI_StepStats>,
-    ffi.Pointer<BCLIBCFFI_Error>,
-  )
->()
-external int BCLIBCFFI_integrate_adaptive_shot(
-  ffi.Pointer<BCLIBCFFI_Shot> shot,
-  int method,
-  double relative_tolerance,
-  double absolute_tolerance,
-  ffi.Pointer<BCLIBCFFI_TrajectoryRequest> request,
-  int want_dense,
-  ffi.Pointer<ffi.Pointer<BCLIBCFFI_TrajectoryData>> out_records,
-  ffi.Pointer<ffi.Int32> out_count,
-  ffi.Pointer<ffi.Pointer<BCLIBCFFI_BaseTrajData>> out_dense,
-  ffi.Pointer<ffi.Int32> out_dense_count,
-  ffi.Pointer<ffi.Int32> out_reason,
-  ffi.Pointer<BCLIBCFFI_StepStats> out_stats,
-  ffi.Pointer<BCLIBCFFI_Error> err,
-);
-
-/// Integrate and interpolate the single point where a key field reaches
-/// the target value.
-/// @param key          BCLIBCFFI_BaseTrajInterpKey
-/// @param target_value Value the key field must reach.
-@ffi.Native<
-  ffi.Int32 Function(
-    ffi.Pointer<BCLIBCFFI_ShotProps>,
-    ffi.Int32,
-    ffi.Double,
-    ffi.Pointer<BCLIBCFFI_Interception>,
-    ffi.Pointer<BCLIBCFFI_Error>,
-  )
->()
-external int BCLIBCFFI_integrate_at(
-  ffi.Pointer<BCLIBCFFI_ShotProps> props,
-  int key,
-  double target_value,
-  ffi.Pointer<BCLIBCFFI_Interception> out,
-  ffi.Pointer<BCLIBCFFI_Error> err,
-);
-
-/// @brief Integrate until key reaches target_value (interpolated raw and full point), with per-call tolerances and
-/// step statistics (adaptive method). The fixed-step variant is BCLIBCFFI_integrate_at_shot().
-@ffi.Native<
-  ffi.Int32 Function(
-    ffi.Pointer<BCLIBCFFI_Shot>,
-    ffi.Int32,
-    ffi.Double,
-    ffi.Double,
-    ffi.Int32,
-    ffi.Double,
-    ffi.Pointer<BCLIBCFFI_Interception>,
-    ffi.Pointer<BCLIBCFFI_StepStats>,
-    ffi.Pointer<BCLIBCFFI_Error>,
-  )
->()
-external int BCLIBCFFI_integrate_at_adaptive_shot(
-  ffi.Pointer<BCLIBCFFI_Shot> shot,
-  int method,
-  double relative_tolerance,
-  double absolute_tolerance,
-  int key,
-  double target_value,
-  ffi.Pointer<BCLIBCFFI_Interception> out,
-  ffi.Pointer<BCLIBCFFI_StepStats> out_stats,
-  ffi.Pointer<BCLIBCFFI_Error> err,
-);
-
-@ffi.Native<
-  ffi.Int32 Function(
-    ffi.Pointer<BCLIBCFFI_Shot>,
-    ffi.Int32,
-    ffi.Double,
-    ffi.Pointer<BCLIBCFFI_Interception>,
-    ffi.Pointer<BCLIBCFFI_Error>,
-  )
->()
-external int BCLIBCFFI_integrate_at_shot(
-  ffi.Pointer<BCLIBCFFI_Shot> shot,
-  int key,
-  double target_value,
-  ffi.Pointer<BCLIBCFFI_Interception> out,
-  ffi.Pointer<BCLIBCFFI_Error> err,
-);
-
-/// @brief Integrate with a fixed-step method (shot->method: RK4, Euler or Velocity Verlet) and optional dense output.
-///
-/// Same outputs as BCLIBCFFI_integrate_adaptive_shot(). Adaptive methods are rejected with BCLIBCFFI_ERR_GENERIC
-/// (use BCLIBCFFI_integrate_adaptive_shot for them).
-@ffi.Native<
-  ffi.Int32 Function(
-    ffi.Pointer<BCLIBCFFI_Shot>,
-    ffi.Pointer<BCLIBCFFI_TrajectoryRequest>,
-    ffi.Int32,
-    ffi.Pointer<ffi.Pointer<BCLIBCFFI_TrajectoryData>>,
-    ffi.Pointer<ffi.Int32>,
-    ffi.Pointer<ffi.Pointer<BCLIBCFFI_BaseTrajData>>,
-    ffi.Pointer<ffi.Int32>,
-    ffi.Pointer<ffi.Int32>,
-    ffi.Pointer<BCLIBCFFI_Error>,
-  )
->()
-external int BCLIBCFFI_integrate_dense_shot(
-  ffi.Pointer<BCLIBCFFI_Shot> shot,
-  ffi.Pointer<BCLIBCFFI_TrajectoryRequest> request,
-  int want_dense,
-  ffi.Pointer<ffi.Pointer<BCLIBCFFI_TrajectoryData>> out_records,
-  ffi.Pointer<ffi.Int32> out_count,
-  ffi.Pointer<ffi.Pointer<BCLIBCFFI_BaseTrajData>> out_dense,
-  ffi.Pointer<ffi.Int32> out_dense_count,
-  ffi.Pointer<ffi.Int32> out_reason,
-  ffi.Pointer<BCLIBCFFI_Error> err,
-);
-
-/// @brief BCLIBCFFI_integrate_dense_shot() that also reports its step count in out_stats (when given).
-///
-/// out_stats->accepted is the number of integration steps of the call (the engine's integration_step_count, as the
-/// exts engine reports it); out_stats->rejected is 0, a fixed-step method rejects no step. Filled even when the
-/// integration fails, as for the adaptive entry points.
-@ffi.Native<
-  ffi.Int32 Function(
-    ffi.Pointer<BCLIBCFFI_Shot>,
-    ffi.Pointer<BCLIBCFFI_TrajectoryRequest>,
-    ffi.Int32,
-    ffi.Pointer<ffi.Pointer<BCLIBCFFI_TrajectoryData>>,
-    ffi.Pointer<ffi.Int32>,
-    ffi.Pointer<ffi.Pointer<BCLIBCFFI_BaseTrajData>>,
-    ffi.Pointer<ffi.Int32>,
-    ffi.Pointer<ffi.Int32>,
-    ffi.Pointer<BCLIBCFFI_StepStats>,
-    ffi.Pointer<BCLIBCFFI_Error>,
-  )
->()
-external int BCLIBCFFI_integrate_dense_shot_stats(
-  ffi.Pointer<BCLIBCFFI_Shot> shot,
-  ffi.Pointer<BCLIBCFFI_TrajectoryRequest> request,
-  int want_dense,
-  ffi.Pointer<ffi.Pointer<BCLIBCFFI_TrajectoryData>> out_records,
-  ffi.Pointer<ffi.Int32> out_count,
-  ffi.Pointer<ffi.Pointer<BCLIBCFFI_BaseTrajData>> out_dense,
-  ffi.Pointer<ffi.Int32> out_dense_count,
-  ffi.Pointer<ffi.Int32> out_reason,
-  ffi.Pointer<BCLIBCFFI_StepStats> out_stats,
-  ffi.Pointer<BCLIBCFFI_Error> err,
-);
-
-@ffi.Native<
-  ffi.Int32 Function(
-    ffi.Pointer<BCLIBCFFI_Shot>,
-    ffi.Pointer<BCLIBCFFI_TrajectoryRequest>,
-    ffi.Pointer<ffi.Pointer<BCLIBCFFI_TrajectoryData>>,
-    ffi.Pointer<ffi.Int32>,
-    ffi.Pointer<ffi.Int32>,
-    ffi.Pointer<BCLIBCFFI_Error>,
-  )
->()
-external int BCLIBCFFI_integrate_shot(
-  ffi.Pointer<BCLIBCFFI_Shot> shot,
-  ffi.Pointer<BCLIBCFFI_TrajectoryRequest> request,
-  ffi.Pointer<ffi.Pointer<BCLIBCFFI_TrajectoryData>> out_records,
-  ffi.Pointer<ffi.Int32> out_count,
-  ffi.Pointer<ffi.Int32> out_reason,
-  ffi.Pointer<BCLIBCFFI_Error> err,
-);
-
-/// Linear interpolation at x between (x0, y0) and (x1, y1).
-/// @return BCLIBCFFI_OK, or BCLIBCFFI_ERR_GENERIC (fills *err) when x0 == x1.
+/// BCLIBCFFI_ERR_DOMAIN for a zero-width segment (`x0 == x1`). The DOMAIN of this function carries NO payload (f64_0 = f64_1 = f64_2 = 0): the core reports only a status,
+/// so there are no key values to hand over. `*out` is not written on a failure.
 @ffi.Native<
   ffi.Int32 Function(
     ffi.Double,
@@ -879,7 +574,6 @@ external int BCLIBCFFI_interpolate_2pt(
   ffi.Pointer<BCLIBCFFI_Error> err,
 );
 
-/// PCHIP interpolation at x through three points (x0, y0), (x1, y1), (x2, y2).
 @ffi.Native<
   ffi.Double Function(
     ffi.Double,
@@ -901,12 +595,17 @@ external double BCLIBCFFI_interpolate_3pt(
   double y2,
 );
 
-/// The point of a trajectory where the field `key` has the value `value`, interpolated from the three points
-/// around it (BCLIBC_TrajectoryData::interpolate): every field is interpolated, the key field is set to `value`
-/// and `flag` (BCLIBCFFI_TrajFlag) is the flag of the result.
-/// @param key     BCLIBCFFI_TrajectoryInterpKey
-/// @param method  BCLIBCFFI_InterpMethod
-/// @return BCLIBCFFI_OK, or an error code (fills *err), for example when two of the points have the same key.
+/// 3-point interpolation of a record field (`key` is a BCLIBCFFI_TrajectoryInterpKey, `method` a BCLIBCFFI_InterpMethod: PCHIP or linear). A record carries
+/// no velocity, so this stays a 3-point interpolation.
+///
+/// Errors, in this order: a NULL argument; a `key` outside 0..15 or a `method` other than 0 (PCHIP) and 1 (LINEAR) is
+/// BCLIBCFFI_ERR_INVALID_ARGUMENT ("BCLIBCFFI_interpolate_trajectory_data: unknown key" / "unknown method"); the key
+/// BCLIBCFFI_TRAJ_KEY_FLAG (15) is a value of the enum that no interpolation can use, so it gives BCLIBCFFI_ERR_LOGIC with
+/// the core's text "Cannot interpolate by unsupported key"; a zero-width LINEAR segment gives BCLIBCFFI_ERR_DOMAIN
+/// (f64_0, f64_1 = x0, x1 of the segment) with "Linear interpolation failed: zero division". `flag` is a
+/// BCLIBCFFI_TrajFlag bitmask stored in the result: bits that are not a flag (everything outside 0..63) are ignored,
+/// the result carries `flag & 63` (as `engine_trajectory_data_from_base`). The `flag` members of `t0`, `t1`, `t2` are
+/// not read.
 @ffi.Native<
   ffi.Int32 Function(
     ffi.Int32,
@@ -932,199 +631,247 @@ external int BCLIBCFFI_interpolate_trajectory_data(
   ffi.Pointer<BCLIBCFFI_Error> err,
 );
 
-/// BCLIBCFFI_range_for_angle_shot() with per-call tolerances and step statistics.
+/// `key` is a BCLIBCFFI_BaseTrajInterpKey.
 @ffi.Native<
   ffi.Int32 Function(
-    ffi.Pointer<BCLIBCFFI_Shot>,
-    ffi.Int32,
-    ffi.Double,
-    ffi.Double,
-    ffi.Double,
-    ffi.Pointer<ffi.Double>,
-    ffi.Pointer<BCLIBCFFI_StepStats>,
-    ffi.Pointer<BCLIBCFFI_Error>,
-  )
->()
-external int BCLIBCFFI_range_for_angle_adaptive_shot(
-  ffi.Pointer<BCLIBCFFI_Shot> shot,
-  int method,
-  double relative_tolerance,
-  double absolute_tolerance,
-  double angle_rad,
-  ffi.Pointer<ffi.Double> out_slant_range_ft,
-  ffi.Pointer<BCLIBCFFI_StepStats> out_stats,
-  ffi.Pointer<BCLIBCFFI_Error> err,
-);
-
-/// @brief Slant distance where a shot fired at angle_rad crosses the line of sight (downward) again.
-/// *out_slant_range_ft is 0.0 when it never does.
-@ffi.Native<
-  ffi.Int32 Function(
-    ffi.Pointer<BCLIBCFFI_Shot>,
-    ffi.Double,
-    ffi.Pointer<ffi.Double>,
-    ffi.Pointer<BCLIBCFFI_Error>,
-  )
->()
-external int BCLIBCFFI_range_for_angle_shot(
-  ffi.Pointer<BCLIBCFFI_Shot> shot,
-  double angle_rad,
-  ffi.Pointer<ffi.Double> out_slant_range_ft,
-  ffi.Pointer<BCLIBCFFI_Error> err,
-);
-
-/// @brief The full trajectory record (distance, drop, windage, energy, ...) of one dense step, using the shot's
-/// atmosphere, drag and Coriolis data.
-///
-/// @param flag BCLIBCFFI_TrajFlag value stored in the record.
-@ffi.Native<
-  ffi.Int32 Function(
-    ffi.Pointer<BCLIBCFFI_Shot>,
     ffi.Pointer<BCLIBCFFI_BaseTrajData>,
     ffi.Int32,
-    ffi.Pointer<BCLIBCFFI_TrajectoryData>,
-    ffi.Pointer<BCLIBCFFI_Error>,
-  )
->()
-external int BCLIBCFFI_trajectory_data_from_step_shot(
-  ffi.Pointer<BCLIBCFFI_Shot> shot,
-  ffi.Pointer<BCLIBCFFI_BaseTrajData> step,
-  int flag,
-  ffi.Pointer<BCLIBCFFI_TrajectoryData> out,
-  ffi.Pointer<BCLIBCFFI_Error> err,
-);
-
-/// BCLIBCFFI_zero_init_shot() with per-call tolerances and step statistics.
-@ffi.Native<
-  ffi.Int32 Function(
-    ffi.Pointer<BCLIBCFFI_Shot>,
     ffi.Int32,
     ffi.Double,
     ffi.Double,
-    ffi.Double,
-    ffi.Pointer<BCLIBCFFI_ZeroInit>,
-    ffi.Pointer<BCLIBCFFI_StepStats>,
+    ffi.Pointer<BCLIBCFFI_BaseTrajData>,
     ffi.Pointer<BCLIBCFFI_Error>,
   )
 >()
-external int BCLIBCFFI_zero_init_adaptive_shot(
-  ffi.Pointer<BCLIBCFFI_Shot> shot,
-  int method,
-  double relative_tolerance,
-  double absolute_tolerance,
-  double distance_ft,
-  ffi.Pointer<BCLIBCFFI_ZeroInit> out,
-  ffi.Pointer<BCLIBCFFI_StepStats> out_stats,
+external int BCLIBCFFI_traj_get_at(
+  ffi.Pointer<BCLIBCFFI_BaseTrajData> steps,
+  int count,
+  int key,
+  double value,
+  double start_from_time,
+  ffi.Pointer<BCLIBCFFI_BaseTrajData> out,
   ffi.Pointer<BCLIBCFFI_Error> err,
 );
 
-/// @brief Starting data of a zero search for distance_ft. Fails with BCLIBCFFI_ERR_OUT_OF_RANGE for a vertical
-/// shot whose apex is below the target.
 @ffi.Native<
   ffi.Int32 Function(
-    ffi.Pointer<BCLIBCFFI_Shot>,
+    ffi.Pointer<BCLIBCFFI_BaseTrajData>,
+    ffi.Int32,
     ffi.Double,
-    ffi.Pointer<BCLIBCFFI_ZeroInit>,
+    ffi.Double,
+    ffi.Pointer<BCLIBCFFI_BaseTrajData>,
     ffi.Pointer<BCLIBCFFI_Error>,
   )
 >()
-external int BCLIBCFFI_zero_init_shot(
-  ffi.Pointer<BCLIBCFFI_Shot> shot,
-  double distance_ft,
-  ffi.Pointer<BCLIBCFFI_ZeroInit> out,
+external int BCLIBCFFI_traj_get_at_slant_height(
+  ffi.Pointer<BCLIBCFFI_BaseTrajData> steps,
+  int count,
+  double look_angle_rad,
+  double value,
+  ffi.Pointer<BCLIBCFFI_BaseTrajData> out,
   ffi.Pointer<BCLIBCFFI_Error> err,
 );
 
-final class BCLIBCFFI_Atmosphere extends ffi.Struct {
-  /// < Temperature at base altitude (°F)
-  @ffi.Double()
-  external double t0;
+/// `key` is a BCLIBCFFI_BaseTrajInterpKey.
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<BCLIBCFFI_BaseTrajData>,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Double,
+    ffi.Pointer<BCLIBCFFI_BaseTrajData>,
+    ffi.Pointer<BCLIBCFFI_Error>,
+  )
+>()
+external int BCLIBCFFI_traj_interpolate_at(
+  ffi.Pointer<BCLIBCFFI_BaseTrajData> steps,
+  int count,
+  int idx,
+  int key,
+  double value,
+  ffi.Pointer<BCLIBCFFI_BaseTrajData> out,
+  ffi.Pointer<BCLIBCFFI_Error> err,
+);
 
-  /// < Base altitude (ft)
-  @ffi.Double()
-  external double a0;
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<BCLIBCFFI_TrajSeq>,
+    ffi.Pointer<BCLIBCFFI_BaseTrajData>,
+    ffi.Pointer<BCLIBCFFI_Error>,
+  )
+>()
+external int BCLIBCFFI_traj_seq_append(
+  ffi.Pointer<BCLIBCFFI_TrajSeq> seq,
+  ffi.Pointer<BCLIBCFFI_BaseTrajData> p,
+  ffi.Pointer<BCLIBCFFI_Error> err,
+);
 
-  /// < Pressure at base altitude (hPa)
-  @ffi.Double()
-  external double p0;
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<ffi.Pointer<BCLIBCFFI_TrajSeq>>,
+    ffi.Pointer<BCLIBCFFI_Error>,
+  )
+>()
+external int BCLIBCFFI_traj_seq_create(
+  ffi.Pointer<ffi.Pointer<BCLIBCFFI_TrajSeq>> out,
+  ffi.Pointer<BCLIBCFFI_Error> err,
+);
 
-  /// < Speed of sound (fps)
-  @ffi.Double()
-  external double mach;
+/// A borrowed view of the contiguous buffer (zero copy), invalidated by `append`, by an `integrate` into this
+/// sequence, and by destroy. `*out_count` receives the number of steps (`out_count` may be NULL). The pointer of an
+/// empty sequence (count 0) is unspecified: it may be NULL, and a caller does not read through it. NULL for a NULL
+/// `seq`. `*out_count` is the same 32-bit count as `traj_seq_length` (more than 2^31 - 1 steps is unsupported, A25).
+@ffi.Native<
+  ffi.Pointer<BCLIBCFFI_BaseTrajData> Function(
+    ffi.Pointer<BCLIBCFFI_TrajSeq>,
+    ffi.Pointer<ffi.Int32>,
+  )
+>()
+external ffi.Pointer<BCLIBCFFI_BaseTrajData> BCLIBCFFI_traj_seq_data(
+  ffi.Pointer<BCLIBCFFI_TrajSeq> seq,
+  ffi.Pointer<ffi.Int32> out_count,
+);
 
-  /// < Air density / standard density
-  @ffi.Double()
-  external double density_ratio;
+/// NULL-safe, `void(T*)`.
+@ffi.Native<ffi.Void Function(ffi.Pointer<BCLIBCFFI_TrajSeq>)>()
+external void BCLIBCFFI_traj_seq_destroy(ffi.Pointer<BCLIBCFFI_TrajSeq> seq);
 
-  /// < Lowest allowed temperature (°C)
-  @ffi.Double()
-  external double cLowestTempC;
+/// A negative index counts from the end; BCLIBCFFI_ERR_OUT_OF_BOUNDS (f64_0 idx as passed, f64_1 0, f64_2 count - 1) outside the data.
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<BCLIBCFFI_TrajSeq>,
+    ffi.Int32,
+    ffi.Pointer<BCLIBCFFI_BaseTrajData>,
+    ffi.Pointer<BCLIBCFFI_Error>,
+  )
+>()
+external int BCLIBCFFI_traj_seq_get(
+  ffi.Pointer<BCLIBCFFI_TrajSeq> seq,
+  int idx,
+  ffi.Pointer<BCLIBCFFI_BaseTrajData> out,
+  ffi.Pointer<BCLIBCFFI_Error> err,
+);
 
-  static ffi.Pointer<BCLIBCFFI_Atmosphere> $allocate(
-    ffi.Allocator $allocator, {
-    required double t0,
-    required double a0,
-    required double p0,
-    required double mach,
-    required double density_ratio,
-    required double cLowestTempC,
-  }) => $allocator<BCLIBCFFI_Atmosphere>()
-    ..ref.t0 = t0
-    ..ref.a0 = a0
-    ..ref.p0 = p0
-    ..ref.mach = mach
-    ..ref.density_ratio = density_ratio
-    ..ref.cLowestTempC = cLowestTempC;
-}
+/// The step at which the field `key` (a BCLIBCFFI_BaseTrajInterpKey) equals `value`: the exact step, or the Hermite
+/// interpolant of the bracketing step. The steps must be a time-ordered integration stream with `key` monotonic along
+/// it (the search is a binary search that compares against the first and last steps): a sequence
+/// in another order, or a key that is not monotonic, gives an unspecified answer. Note that
+/// `BCLIBCFFI_INTERP_KEY_MACH` is the speed of sound (see BCLIBCFFI_BaseTrajData).
+///
+/// `start_from_time` (seconds) does NOT restrict the search. When it is > 0 and `key` is not TIME, the core takes the
+/// first step whose time is >= `start_from_time` (the last step if there is none) and tests only that one step for an
+/// exact match of `value` (1e-9 tolerance); if it matches, that step is the answer. Otherwise the search runs over
+/// the WHOLE sequence, exactly as for `start_from_time` <= 0 (the core's start index for it is ignored), and the
+/// answer may be a step EARLIER than `start_from_time`. A caller that needs a result at or after a time checks
+/// `out->time` itself. For the key TIME, and for a `start_from_time` <= 0, the argument is ignored.
+///
+/// Errors, in the order the core tests them: fewer than 3 steps gives BCLIBCFFI_ERR_DOMAIN (no payload: f64_0 = f64_1
+/// = 0); a `value` outside the first-to-last range of `key` (1e-9 tolerance) gives BCLIBCFFI_ERR_OUT_OF_BOUNDS (f64_0
+/// value, f64_1 minimum, f64_2 maximum; the core's text "key_value is outside the trajectory's range"); a failed
+/// search gives BCLIBCFFI_ERR_LOGIC.
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<BCLIBCFFI_TrajSeq>,
+    ffi.Int32,
+    ffi.Double,
+    ffi.Double,
+    ffi.Pointer<BCLIBCFFI_BaseTrajData>,
+    ffi.Pointer<BCLIBCFFI_Error>,
+  )
+>()
+external int BCLIBCFFI_traj_seq_get_at(
+  ffi.Pointer<BCLIBCFFI_TrajSeq> seq,
+  int key,
+  double value,
+  double start_from_time,
+  ffi.Pointer<BCLIBCFFI_BaseTrajData> out,
+  ffi.Pointer<BCLIBCFFI_Error> err,
+);
 
-/// A growing array of points. A zero-initialised one (data NULL, count 0, capacity 0) is empty and ready to use.
-final class BCLIBCFFI_BaseTrajBuf extends ffi.Struct {
-  external ffi.Pointer<BCLIBCFFI_BaseTrajData> data;
+/// The step at which the slant height (`y cos(look) - x sin(look)`, in feet) equals `value`, by the same bracketing
+/// and Hermite rule as `get_at`; the steps must be an integration stream with a locally monotonic slant height. It does
+/// not reject a `value` outside the data (it extrapolates through the end bracket). Fewer than 3 steps gives
+/// BCLIBCFFI_ERR_DOMAIN (f64_0 the step count, f64_1 3), equal slant heights in the bracket give
+/// BCLIBCFFI_ERR_DOMAIN (f64_0, f64_1 = the first two slant heights).
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<BCLIBCFFI_TrajSeq>,
+    ffi.Double,
+    ffi.Double,
+    ffi.Pointer<BCLIBCFFI_BaseTrajData>,
+    ffi.Pointer<BCLIBCFFI_Error>,
+  )
+>()
+external int BCLIBCFFI_traj_seq_get_at_slant_height(
+  ffi.Pointer<BCLIBCFFI_TrajSeq> seq,
+  double look_angle_rad,
+  double value,
+  ffi.Pointer<BCLIBCFFI_BaseTrajData> out,
+  ffi.Pointer<BCLIBCFFI_Error> err,
+);
 
-  /// < Points in use.
-  @ffi.Int32()
-  external int count;
+/// `key` is a BCLIBCFFI_BaseTrajInterpKey. Interpolates around the step `idx` (a negative index counts from the
+/// end), which must lie in 1..count-2 after that (the step needs a neighbour on each side): else
+/// BCLIBCFFI_ERR_OUT_OF_BOUNDS (f64_0 idx as normalised, f64_1 1, f64_2 count - 2). The payload carries the NORMALISED
+/// index (`idx + count` for a negative `idx`): the library normalises once, so a wrapper passes the index it was given
+/// and does not normalise it again (a negative index normalised twice reads the wrong step). Equal key values among
+/// the three steps give BCLIBCFFI_ERR_DOMAIN (f64_0, f64_1 = the first two key values).
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<BCLIBCFFI_TrajSeq>,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Double,
+    ffi.Pointer<BCLIBCFFI_BaseTrajData>,
+    ffi.Pointer<BCLIBCFFI_Error>,
+  )
+>()
+external int BCLIBCFFI_traj_seq_interpolate_at(
+  ffi.Pointer<BCLIBCFFI_TrajSeq> seq,
+  int idx,
+  int key,
+  double value,
+  ffi.Pointer<BCLIBCFFI_BaseTrajData> out,
+  ffi.Pointer<BCLIBCFFI_Error> err,
+);
 
-  /// < Points that fit without growing.
-  @ffi.Int32()
-  external int capacity;
+/// 0 for NULL. The core keeps the length as a `ssize_t` and it is returned as an `int32_t` (an ABI count is 32 bits, plan
+/// amendment A25): a sequence of more than 2^31 - 1 steps (about 137 GB) is not supported and its count is not defined.
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<BCLIBCFFI_TrajSeq>)>()
+external int BCLIBCFFI_traj_seq_length(ffi.Pointer<BCLIBCFFI_TrajSeq> seq);
 
-  static ffi.Pointer<BCLIBCFFI_BaseTrajBuf> $allocate(
-    ffi.Allocator $allocator, {
-    required ffi.Pointer<BCLIBCFFI_BaseTrajData> data,
-    required int count,
-    required int capacity,
-  }) => $allocator<BCLIBCFFI_BaseTrajBuf>()
-    ..ref.data = data
-    ..ref.count = count
-    ..ref.capacity = capacity;
-}
+const int BCLIBCFFI_ABI_VERSION_MAJOR = 3;
 
+const int BCLIBCFFI_ABI_VERSION_MINOR = 0;
+
+const int BCLIBCFFI_ABI_VERSION_PATCH = 0;
+
+/// One accepted integration step (64 bytes). Position in ft (x downrange, y height, z windage), velocity in ft/s.
+/// `mach` is the LOCAL SPEED OF SOUND in ft/s at the step's altitude (the "Mach 1" speed), NOT a Mach number
+/// (contrast `BCLIBCFFI_TrajectoryData.mach`). `BCLIBCFFI_INTERP_KEY_MACH` therefore searches and interpolates the
+/// speed of sound. A step that a caller builds by hand and passes to `trajectory_data_from_base` may carry
+/// `mach == 0`: the speed of sound is then computed from the altitude `py`.
 final class BCLIBCFFI_BaseTrajData extends ffi.Struct {
+  /// < s
   @ffi.Double()
   external double time;
 
-  /// < Position x (downrange, ft)
   @ffi.Double()
   external double px;
 
-  /// < Position y (height, ft)
   @ffi.Double()
   external double py;
 
-  /// < Position z (windage, ft)
   @ffi.Double()
   external double pz;
 
-  /// < Velocity x (fps)
   @ffi.Double()
   external double vx;
 
-  /// < Velocity y (fps)
   @ffi.Double()
   external double vy;
 
-  /// < Velocity z (fps)
   @ffi.Double()
   external double vz;
 
@@ -1152,7 +899,7 @@ final class BCLIBCFFI_BaseTrajData extends ffi.Struct {
     ..ref.mach = mach;
 }
 
-/// Interpolation key for BCLIBC_BaseTrajData fields.
+/// Interpolation key for BaseTrajData fields.
 enum BCLIBCFFI_BaseTrajInterpKey {
   BCLIBCFFI_INTERP_KEY_TIME(0),
   BCLIBCFFI_INTERP_KEY_MACH(1),
@@ -1181,25 +928,39 @@ enum BCLIBCFFI_BaseTrajInterpKey {
   };
 }
 
+/// Engine configuration (56 bytes). `cGravityConstant` is in ft/s^2 with the y axis pointing up, so it is NEGATIVE:
+/// the default is -32.17404855643044 (= -9.80665 / 0.3048). Zero, a positive value, NaN or infinity is rejected by
+/// every operation with BCLIBCFFI_ERR_INVALID_ARGUMENT and the message
+/// "Value error (gravity_constant must be negative and finite, in ft/s^2 with the y axis up, e.g. -32.17404855643044;
+/// got zero, a positive value, NaN or infinity)." (verbatim, with the "Value error (" prefix); an integration with a
+/// zero or positive value would never reach a terminator. `BCLIBCFFI_engine_set_config` itself does not validate.
 final class BCLIBCFFI_Config extends ffi.Struct {
   @ffi.Double()
   external double cStepMultiplier;
 
+  /// < ft
   @ffi.Double()
   external double cZeroFindingAccuracy;
 
+  /// < ft/s
   @ffi.Double()
   external double cMinimumVelocity;
 
+  /// < ft
   @ffi.Double()
   external double cMaximumDrop;
 
   @ffi.Int32()
   external int cMaxIterations;
 
+  @ffi.Int32()
+  external int reserved;
+
+  /// < ft/s^2, negative (y up); default -32.17404855643044
   @ffi.Double()
   external double cGravityConstant;
 
+  /// < ft
   @ffi.Double()
   external double cMinimumAltitude;
 
@@ -1210,6 +971,7 @@ final class BCLIBCFFI_Config extends ffi.Struct {
     required double cMinimumVelocity,
     required double cMaximumDrop,
     required int cMaxIterations,
+    required int reserved,
     required double cGravityConstant,
     required double cMinimumAltitude,
   }) => $allocator<BCLIBCFFI_Config>()
@@ -1218,100 +980,33 @@ final class BCLIBCFFI_Config extends ffi.Struct {
     ..ref.cMinimumVelocity = cMinimumVelocity
     ..ref.cMaximumDrop = cMaximumDrop
     ..ref.cMaxIterations = cMaxIterations
+    ..ref.reserved = reserved
     ..ref.cGravityConstant = cGravityConstant
     ..ref.cMinimumAltitude = cMinimumAltitude;
 }
 
-final class BCLIBCFFI_Coriolis extends ffi.Struct {
-  @ffi.Double()
-  external double sin_lat;
+/// An engine: owns the core engine, the integrator of an adaptive method, and the records buffers.
+final class BCLIBCFFI_Engine extends ffi.Opaque {}
 
-  @ffi.Double()
-  external double cos_lat;
-
-  @ffi.Double()
-  external double sin_az;
-
-  @ffi.Double()
-  external double cos_az;
-
-  @ffi.Double()
-  external double range_east;
-
-  @ffi.Double()
-  external double range_north;
-
-  @ffi.Double()
-  external double cross_east;
-
-  @ffi.Double()
-  external double cross_north;
-
-  /// < Non-zero = flat-fire approximation
-  @ffi.Int32()
-  external int flat_fire_only;
-
-  @ffi.Double()
-  external double muzzle_velocity_fps;
-
-  static ffi.Pointer<BCLIBCFFI_Coriolis> $allocate(
-    ffi.Allocator $allocator, {
-    required double sin_lat,
-    required double cos_lat,
-    required double sin_az,
-    required double cos_az,
-    required double range_east,
-    required double range_north,
-    required double cross_east,
-    required double cross_north,
-    required int flat_fire_only,
-    required double muzzle_velocity_fps,
-  }) => $allocator<BCLIBCFFI_Coriolis>()
-    ..ref.sin_lat = sin_lat
-    ..ref.cos_lat = cos_lat
-    ..ref.sin_az = sin_az
-    ..ref.cos_az = cos_az
-    ..ref.range_east = range_east
-    ..ref.range_north = range_north
-    ..ref.cross_east = cross_east
-    ..ref.cross_north = cross_north
-    ..ref.flat_fire_only = flat_fire_only
-    ..ref.muzzle_velocity_fps = muzzle_velocity_fps;
-}
-
-final class BCLIBCFFI_DragPoint extends ffi.Struct {
-  @ffi.Double()
-  external double Mach;
-
-  @ffi.Double()
-  external double CD;
-
-  static ffi.Pointer<BCLIBCFFI_DragPoint> $allocate(
-    ffi.Allocator $allocator, {
-    required double Mach,
-    required double CD,
-  }) => $allocator<BCLIBCFFI_DragPoint>()
-    ..ref.Mach = Mach
-    ..ref.CD = CD;
-}
-
-/// Error output struct – filled by every function on failure.
+/// Error output (744 bytes), filled by every fallible function on failure; on entry a function sets
+/// code = 0, message[0] = 0, f64_* = 0 and i32_0 = 0. What f64_0..f64_2 and i32_0 hold depends on `code`
+/// (see BCLIBCFFI_Status); the fields a code does not use are 0. `f64_0` is at offset 520 on every target only
+/// because `reserved0` comes first.
 ///
-/// What f64_0, f64_1, f64_2 and i32_0 hold depends on `code`; the fields a code does not use are 0:
-///
-/// | code                              | f64_0                    | f64_1                      | f64_2           | i32_0            |
-/// |-----------------------------------|--------------------------|----------------------------|-----------------|------------------|
-/// | BCLIBCFFI_ERR_OUT_OF_RANGE        | requested_distance_ft    | max_range_ft               | look_angle_rad  |                  |
-/// | BCLIBCFFI_ERR_ZERO_FINDING        | zero_finding_error       | last_barrel_elevation_rad  |                 | iterations_count |
-/// | BCLIBCFFI_ERR_OUT_OF_BOUNDS       | requested value or index | minimum allowed            | maximum allowed |                  |
-/// | BCLIBCFFI_ERR_DOMAIN              | lhs (first value)        | rhs (second value)         |                 |                  |
-/// | the other codes                   |                          |                            |                 |                  |
+/// `raw_data` and `full_data` are written only on BCLIBCFFI_ERR_INTERCEPTION (the last valid point); on a failure with
+/// any other code they are not touched (they keep the caller's bytes, so a reused struct holds a stale point) and are
+/// valid only when `code == BCLIBCFFI_ERR_INTERCEPTION`. On BCLIBCFFI_OK the whole struct, `reserved0`, `reserved1`,
+/// the message bytes, `raw_data` and `full_data` included, is cleared to 0. The library writes every `reserved*`
+/// member that it writes as 0.
 final class BCLIBCFFI_Error extends ffi.Struct {
   /// < BCLIBCFFI_Status
   @ffi.Int32()
   external int code;
 
-  /// < Null-terminated error message
+  @ffi.Int32()
+  external int reserved0;
+
+  /// < NUL-terminated; the core's what() text verbatim (see the header notes).
   @ffi.Array.multi([512])
   external ffi.Array<ffi.Char> message;
 
@@ -1326,29 +1021,35 @@ final class BCLIBCFFI_Error extends ffi.Struct {
 
   @ffi.Int32()
   external int i32_0;
+
+  @ffi.Int32()
+  external int reserved1;
+
+  external BCLIBCFFI_BaseTrajData raw_data;
+
+  external BCLIBCFFI_TrajectoryData full_data;
 }
 
 enum BCLIBCFFI_IntegrationMethod {
+  /// < No integrate function: an operation that has to integrate returns BCLIBCFFI_ERR_LOGIC. An operation that does not integrate on its path (for example `init_zero_calculation` for a close target or a normal distance, or an operation that fails an argument or gravity check first) does not report it.
+  BCLIBCFFI_INTEGRATION_NONE(-1),
   BCLIBCFFI_INTEGRATION_RK4(0),
   BCLIBCFFI_INTEGRATION_EULER(1),
   BCLIBCFFI_INTEGRATION_VELOCITY_VERLET(2),
 
-  /// EXPERIMENTAL -- see bclibc/cash_karp.hpp's doc comment before
-  /// relying on this for anything accuracy-sensitive: known event-
-  /// interpolation regressions under this method's sparse/irregular
-  /// step spacing (see project issue tracker).
+  /// EXPERIMENTAL -- see bclibc/cash_karp.hpp's doc comment before relying on this for anything
+  /// accuracy-sensitive: known event-interpolation regressions under this method's sparse/irregular step spacing.
   BCLIBCFFI_INTEGRATION_CASH_KARP(3),
   BCLIBCFFI_INTEGRATION_DORMAND_PRINCE(4),
 
-  /// Adaptive Tsitouras 5(4) ("Tsit5") -- same FSAL shape and step-size
-  /// controller as BCLIBCFFI_INTEGRATION_DORMAND_PRINCE, see
-  /// bclibc/tsitouras.hpp's doc comment.
+  /// Adaptive Tsitouras 5(4) ("Tsit5"): same FSAL shape and step-size controller as DORMAND_PRINCE.
   BCLIBCFFI_INTEGRATION_TSITOURAS(5);
 
   final int value;
   const BCLIBCFFI_IntegrationMethod(this.value);
 
   static BCLIBCFFI_IntegrationMethod fromValue(int value) => switch (value) {
+    -1 => BCLIBCFFI_INTEGRATION_NONE,
     0 => BCLIBCFFI_INTEGRATION_RK4,
     1 => BCLIBCFFI_INTEGRATION_EULER,
     2 => BCLIBCFFI_INTEGRATION_VELOCITY_VERLET,
@@ -1359,12 +1060,6 @@ enum BCLIBCFFI_IntegrationMethod {
       'Unknown value for BCLIBCFFI_IntegrationMethod: $value',
     ),
   };
-}
-
-final class BCLIBCFFI_Interception extends ffi.Struct {
-  external BCLIBCFFI_BaseTrajData raw_data;
-
-  external BCLIBCFFI_TrajectoryData full_data;
 }
 
 enum BCLIBCFFI_InterpMethod {
@@ -1383,6 +1078,8 @@ enum BCLIBCFFI_InterpMethod {
   };
 }
 
+const int BCLIBCFFI_LAYOUT_FIELD_COUNT = 97;
+
 final class BCLIBCFFI_MaxRangeResult extends ffi.Struct {
   @ffi.Double()
   external double max_range_ft;
@@ -1399,18 +1096,21 @@ final class BCLIBCFFI_MaxRangeResult extends ffi.Struct {
     ..ref.angle_at_max_rad = angle_at_max_rad;
 }
 
-/// User-facing shot descriptor in natural units.
+/// The shot, in natural units. 176 bytes with 8-byte pointers; 168 on wasm32, ARM32 and MSVC x86 (4 bytes of tail
+/// padding); 164 on SysV i386 only. It has no `config` and no
+/// `method` member (those are engine state) and no stability coefficient: the engine computes the Miller stability
+/// coefficient itself when `BCLIBCFFI_engine_set_shot` builds the core shot (exactly what the former per-call
+/// conversion did, which passed 0 and let the core compute it). Member names are those of v2 and of the core's shot.
 ///
-/// Preferred input for BCLIBCFFI_*_shot() functions.  All physics conversions
-/// (CIPM-2007 atmosphere density, Coriolis trig, PCHIP drag curve, cant sin/cos)
-/// are performed inside C++ by BCLIBC_Shot::to_shot_props().
+/// The pointers (`mach_data`, `cd_data`, `winds`) are borrowed for the duration of `BCLIBCFFI_engine_set_shot` only.
 ///
-/// latitude_deg / azimuth_deg: pass NaN to disable Coriolis / flat-fire-only.
-/// pressure_hpa == 0          : vacuum (zero drag).
+/// Drag table (the caller's responsibility, not checked beyond the count: parity with the previous extensions):
+/// `mach_data` strictly increasing and finite, `cd_data` finite, and `bc > 0`. A table that breaks this gives an
+/// unspecified result (a failed or non-finite integration at best).
 ///
-/// All pointers must remain valid for the duration of the call.
-/// Drag table is passed as two parallel arrays (mach_data / cd_data) matching
-/// the BCLIBC_Shot layout — no interleaved struct needed.
+/// Aim: `barrel_elevation_rad` and `barrel_azimuth_rad` are read by `integrate`, `integrate_at` and `find_apex`. The
+/// search operations OVERWRITE them in the engine (see the aim note at the operations); with
+/// `cant_angle_rad != 0` they also ignore `barrel_azimuth_rad`.
 final class BCLIBCFFI_Shot extends ffi.Struct {
   @ffi.Double()
   external double bc;
@@ -1430,150 +1130,149 @@ final class BCLIBCFFI_Shot extends ffi.Struct {
   @ffi.Double()
   external double sight_height_ft;
 
+  /// < barrel twist in inches per turn; the SIGN is the twist direction: > 0 right-hand (spin drift toward +z), < 0 left-hand (toward -z), 0 = no spin drift
   @ffi.Double()
   external double twist_inch;
 
   @ffi.Double()
   external double temp_c;
 
-  /// < 0 = vacuum
+  /// < <= 0 is a vacuum: zero density, drag-free flight. NaN is not a vacuum: it gives BCLIBCFFI_ERR_SOLVER_RUNTIME.
   @ffi.Double()
   external double pressure_hpa;
 
   @ffi.Double()
   external double altitude_ft;
 
-  /// < 0.0 – 1.0
+  /// < relative humidity: a value <= 1.0 is a fraction, a value > 1.0 is read as a percent (and divided by 100)
   @ffi.Double()
   external double humidity;
 
-  /// Parallel Mach / CD arrays – must remain valid for the duration of the call.
-  external ffi.Pointer<ffi.Double> mach_data;
+  @ffi.Double()
+  external double look_angle_rad;
 
-  external ffi.Pointer<ffi.Double> cd_data;
+  @ffi.Double()
+  external double barrel_elevation_rad;
+
+  @ffi.Double()
+  external double barrel_azimuth_rad;
+
+  /// < != 0 selects the exact canted frame in every search operation
+  @ffi.Double()
+  external double cant_angle_rad;
+
+  /// < NaN = no Coriolis (needs a finite-math build)
+  @ffi.Double()
+  external double latitude_deg;
+
+  /// < NaN = flat-fire drift only (ditto)
+  @ffi.Double()
+  external double azimuth_deg;
+
+  /// Integration step, by method (the core reads it as it is):
+  /// - RK4, Velocity Verlet and the adaptive methods: a time step in SECONDS;
+  /// - Euler: a DISTANCE step in FEET (the time step of each iteration is calc_step / speed, where speed is the
+  /// AIR-RELATIVE speed |v - wind|, clamped to >= 1 ft/s; not the ground speed).
+  /// `> 0` is used as it is. `<= 0` or NaN selects the method default times `cStepMultiplier` of the engine config:
+  /// 0.0025 (RK4, Cash-Karp, Dormand-Prince, Tsitouras), 0.001 (Velocity Verlet), 0.5 (Euler); that needs
+  /// `BCLIBCFFI_engine_set_config` first.
+  @ffi.Double()
+  external double calc_step;
 
   @ffi.Int32()
   external int drag_table_size;
 
-  /// Wind list – must remain valid for the duration of the call.
-  external ffi.Pointer<BCLIBCFFI_Wind> winds;
-
   @ffi.Int32()
   external int wind_count;
 
-  @ffi.Double()
-  external double look_angle_rad;
+  /// < borrowed for the duration of set_shot only
+  external ffi.Pointer<ffi.Double> mach_data;
 
-  @ffi.Double()
-  external double barrel_elevation_rad;
+  /// < ditto; same count as mach_data (drag_table_size, at least 2)
+  external ffi.Pointer<ffi.Double> cd_data;
 
-  @ffi.Double()
-  external double barrel_azimuth_rad;
-
-  @ffi.Double()
-  external double cant_angle_rad;
-
-  @ffi.Double()
-  external double latitude_deg;
-
-  @ffi.Double()
-  external double azimuth_deg;
-
-  external BCLIBCFFI_Config config;
-
-  @ffi.UnsignedInt()
-  external int methodAsInt;
-
-  BCLIBCFFI_IntegrationMethod get method =>
-      BCLIBCFFI_IntegrationMethod.fromValue(methodAsInt);
-  set method(BCLIBCFFI_IntegrationMethod value) => methodAsInt = value.value;
-}
-
-/// Flat shot properties passed to every engine function.
-final class BCLIBCFFI_ShotProps extends ffi.Struct {
-  @ffi.Double()
-  external double bc;
-
-  @ffi.Double()
-  external double look_angle_rad;
-
-  @ffi.Double()
-  external double twist_inch;
-
-  @ffi.Double()
-  external double length_inch;
-
-  @ffi.Double()
-  external double diameter_inch;
-
-  @ffi.Double()
-  external double weight_grain;
-
-  @ffi.Double()
-  external double barrel_elevation_rad;
-
-  @ffi.Double()
-  external double barrel_azimuth_rad;
-
-  @ffi.Double()
-  external double sight_height_ft;
-
-  @ffi.Double()
-  external double cant_angle_rad;
-
-  @ffi.Double()
-  external double alt0_ft;
-
-  @ffi.Double()
-  external double muzzle_velocity_fps;
-
-  external BCLIBCFFI_Atmosphere atmo;
-
-  external BCLIBCFFI_Coriolis coriolis;
-
-  external BCLIBCFFI_Config config;
-
-  @ffi.UnsignedInt()
-  external int methodAsInt;
-
-  BCLIBCFFI_IntegrationMethod get method =>
-      BCLIBCFFI_IntegrationMethod.fromValue(methodAsInt);
-  set method(BCLIBCFFI_IntegrationMethod value) => methodAsInt = value.value;
-
-  /// Drag table – pointer must remain valid for the duration of the call.
-  external ffi.Pointer<BCLIBCFFI_DragPoint> drag_table;
-
-  @ffi.Int32()
-  external int drag_table_count;
-
-  /// Wind list – pointer must remain valid for the duration of the call.
+  /// < ditto; may be NULL when wind_count == 0
   external ffi.Pointer<BCLIBCFFI_Wind> winds;
 
-  @ffi.Int32()
-  external int wind_count;
+  static ffi.Pointer<BCLIBCFFI_Shot> $allocate(
+    ffi.Allocator $allocator, {
+    required double bc,
+    required double weight_grain,
+    required double diameter_inch,
+    required double length_inch,
+    required double muzzle_velocity_fps,
+    required double sight_height_ft,
+    required double twist_inch,
+    required double temp_c,
+    required double pressure_hpa,
+    required double altitude_ft,
+    required double humidity,
+    required double look_angle_rad,
+    required double barrel_elevation_rad,
+    required double barrel_azimuth_rad,
+    required double cant_angle_rad,
+    required double latitude_deg,
+    required double azimuth_deg,
+    required double calc_step,
+    required int drag_table_size,
+    required int wind_count,
+    required ffi.Pointer<ffi.Double> mach_data,
+    required ffi.Pointer<ffi.Double> cd_data,
+    required ffi.Pointer<BCLIBCFFI_Wind> winds,
+  }) => $allocator<BCLIBCFFI_Shot>()
+    ..ref.bc = bc
+    ..ref.weight_grain = weight_grain
+    ..ref.diameter_inch = diameter_inch
+    ..ref.length_inch = length_inch
+    ..ref.muzzle_velocity_fps = muzzle_velocity_fps
+    ..ref.sight_height_ft = sight_height_ft
+    ..ref.twist_inch = twist_inch
+    ..ref.temp_c = temp_c
+    ..ref.pressure_hpa = pressure_hpa
+    ..ref.altitude_ft = altitude_ft
+    ..ref.humidity = humidity
+    ..ref.look_angle_rad = look_angle_rad
+    ..ref.barrel_elevation_rad = barrel_elevation_rad
+    ..ref.barrel_azimuth_rad = barrel_azimuth_rad
+    ..ref.cant_angle_rad = cant_angle_rad
+    ..ref.latitude_deg = latitude_deg
+    ..ref.azimuth_deg = azimuth_deg
+    ..ref.calc_step = calc_step
+    ..ref.drag_table_size = drag_table_size
+    ..ref.wind_count = wind_count
+    ..ref.mach_data = mach_data
+    ..ref.cd_data = cd_data
+    ..ref.winds = winds;
 }
 
 enum BCLIBCFFI_Status {
   BCLIBCFFI_OK(0),
-  BCLIBCFFI_ERR_SOLVER_RUNTIME(1),
-  BCLIBCFFI_ERR_OUT_OF_RANGE(2),
-  BCLIBCFFI_ERR_ZERO_FINDING(3),
-  BCLIBCFFI_ERR_INTERCEPTION(4),
-  BCLIBCFFI_ERR_GENERIC(5),
 
-  /// < BCLIBC_DomainError: inputs the operation cannot work with (a degenerate interpolation segment, too few points).
+  /// < Solver runtime failure; also a non-finite integration state (NaN or Inf in position or velocity).
+  BCLIBCFFI_ERR_SOLVER_RUNTIME(1),
+
+  /// < f64_0 requested_distance_ft, f64_1 max_range_ft, f64_2 look_angle_rad. A SOLVER error: the target is beyond what the shot reaches. Not an index error: that is OUT_OF_BOUNDS (8), and the two names are easy to swap.
+  BCLIBCFFI_ERR_OUT_OF_RANGE(2),
+
+  /// < f64_0 zero_finding_error (ft), f64_1 last_barrel_elevation_rad, i32_0 iterations_count. Also the false-root check ("No continuous lofted|low zero: ..."): f64_0 = |f(root)|, f64_1 = angle, i32_0 = iterations.
+  BCLIBCFFI_ERR_ZERO_FINDING(3),
+
+  /// < `raw_data` and `full_data` of the Error hold the last valid point.
+  BCLIBCFFI_ERR_INTERCEPTION(4),
+
+  /// < f64_0 lhs, f64_1 rhs. Equal key values of a degenerate interpolation segment: f64_0, f64_1 = the first two key values (a slant height: the first two slant values; `interpolate_2pt` has no payload, the core reports only a status). Fewer than 3 steps: `traj_seq_get_at` and `traj_get_at` carry nothing (f64_0 = f64_1 = 0), the slant-height forms carry f64_0 = the step count, f64_1 = 3.
   BCLIBCFFI_ERR_DOMAIN(6),
 
-  /// < BCLIBC_InvalidArgumentError: an argument is not acceptable (a drag table of fewer than 2 points, an unknown key).
+  /// < An unacceptable argument: NULL, an unknown key or method, a drag table of fewer than 2 points, a gravity constant that is not finite and negative.
   BCLIBCFFI_ERR_INVALID_ARGUMENT(7),
 
-  /// < BCLIBC_OutOfRangeError (not a solver's): an index or a value outside the data (a key beyond the trajectory, an index outside [1, n-2]).
+  /// < f64_0 requested, f64_1 minimum, f64_2 maximum (an index or a value outside the data). The core's out-of-range error of a sequence; do not confuse it with OUT_OF_RANGE (2), the solver's "target beyond the range of the shot".
   BCLIBCFFI_ERR_OUT_OF_BOUNDS(8),
 
-  /// < BCLIBC_LogicError: a defect inside the library.
+  /// < No method, no config or no shot set; an empty integrate function; a failed search of `traj_seq_get_at`.
   BCLIBCFFI_ERR_LOGIC(9),
 
-  /// < BCLIBC_RuntimeError: any other failure at run time (out of memory in BCLIBCFFI_base_traj_buf_append).
+  /// < Any other failure at run time; out of memory in a `*_create`.
   BCLIBCFFI_ERR_RUNTIME(10);
 
   final int value;
@@ -1585,7 +1284,6 @@ enum BCLIBCFFI_Status {
     2 => BCLIBCFFI_ERR_OUT_OF_RANGE,
     3 => BCLIBCFFI_ERR_ZERO_FINDING,
     4 => BCLIBCFFI_ERR_INTERCEPTION,
-    5 => BCLIBCFFI_ERR_GENERIC,
     6 => BCLIBCFFI_ERR_DOMAIN,
     7 => BCLIBCFFI_ERR_INVALID_ARGUMENT,
     8 => BCLIBCFFI_ERR_OUT_OF_BOUNDS,
@@ -1595,24 +1293,34 @@ enum BCLIBCFFI_Status {
   };
 }
 
-/// Accepted and rejected step counts of the most recent call that reports them: an adaptive call, or
-/// BCLIBCFFI_integrate_dense_shot_stats() (fixed-step, rejected is 0).
+/// Step counters (16 bytes).
 final class BCLIBCFFI_StepStats extends ffi.Struct {
-  /// < Accepted steps.
+  /// < the last integration of ANY operation, read live
+  @ffi.Int32()
+  external int integration_step_count;
+
+  /// < adaptive integrator's last run; 0 for the fixed methods
   @ffi.Int32()
   external int accepted;
 
-  /// < Rejected steps.
+  /// < ditto
   @ffi.Int32()
   external int rejected;
 
+  @ffi.Int32()
+  external int reserved;
+
   static ffi.Pointer<BCLIBCFFI_StepStats> $allocate(
     ffi.Allocator $allocator, {
+    required int integration_step_count,
     required int accepted,
     required int rejected,
+    required int reserved,
   }) => $allocator<BCLIBCFFI_StepStats>()
+    ..ref.integration_step_count = integration_step_count
     ..ref.accepted = accepted
-    ..ref.rejected = rejected;
+    ..ref.rejected = rejected
+    ..ref.reserved = reserved;
 }
 
 enum BCLIBCFFI_TerminationReason {
@@ -1667,11 +1375,12 @@ enum BCLIBCFFI_TrajFlag {
   };
 }
 
-/// One record of a trajectory: 15 doubles and an int32 flag. Its size is what the compiler makes of that:
-/// 128 bytes where a double is aligned to 8 (x86-64, aarch64, armv7l, Windows, ppc64le, s390x, riscv64) and 124 on
-/// 32-bit x86 Linux (the i386 ABI aligns a double to 4, so there is no tail padding). A binding that reads the
-/// struct as bytes takes the size from BCLIBCFFI_get_layout() (the value after the TrajectoryData block starts), or
-/// checks its own against it when the library is loaded, and does not count it itself.
+/// A dense trajectory: owns a vector of BaseTrajData steps.
+final class BCLIBCFFI_TrajSeq extends ffi.Opaque {}
+
+/// One record of a trajectory (128 bytes on every target; `reserved` removes the i386 124/128 difference).
+/// Units are those of the member names: feet, ft/s, radians, ft-lb, pounds. `mach` is a Mach number (speed over the
+/// local speed of sound), unlike `BCLIBCFFI_BaseTrajData.mach`.
 final class BCLIBCFFI_TrajectoryData extends ffi.Struct {
   @ffi.Double()
   external double time;
@@ -1722,6 +1431,10 @@ final class BCLIBCFFI_TrajectoryData extends ffi.Struct {
   @ffi.Int32()
   external int flag;
 
+  /// < 0
+  @ffi.Int32()
+  external int reserved;
+
   static ffi.Pointer<BCLIBCFFI_TrajectoryData> $allocate(
     ffi.Allocator $allocator, {
     required double time,
@@ -1740,6 +1453,7 @@ final class BCLIBCFFI_TrajectoryData extends ffi.Struct {
     required double energy_ft_lb,
     required double ogw_lb,
     required int flag,
+    required int reserved,
   }) => $allocator<BCLIBCFFI_TrajectoryData>()
     ..ref.time = time
     ..ref.distance_ft = distance_ft
@@ -1756,10 +1470,11 @@ final class BCLIBCFFI_TrajectoryData extends ffi.Struct {
     ..ref.drag = drag
     ..ref.energy_ft_lb = energy_ft_lb
     ..ref.ogw_lb = ogw_lb
-    ..ref.flag = flag;
+    ..ref.flag = flag
+    ..ref.reserved = reserved;
 }
 
-/// BCLIBC_TrajectoryData_InterpKey: the field of a trajectory point that is the independent variable.
+/// Interpolation key for TrajectoryData fields.
 enum BCLIBCFFI_TrajectoryInterpKey {
   BCLIBCFFI_TRAJ_KEY_TIME(0),
   BCLIBCFFI_TRAJ_KEY_DISTANCE(1),
@@ -1804,33 +1519,11 @@ enum BCLIBCFFI_TrajectoryInterpKey {
   };
 }
 
-final class BCLIBCFFI_TrajectoryRequest extends ffi.Struct {
-  @ffi.Double()
-  external double range_limit_ft;
-
-  @ffi.Double()
-  external double range_step_ft;
-
-  @ffi.Double()
-  external double time_step;
-
-  /// < BCLIBCFFI_TrajFlag bitmask
-  @ffi.Int32()
-  external int filter_flags;
-
-  static ffi.Pointer<BCLIBCFFI_TrajectoryRequest> $allocate(
-    ffi.Allocator $allocator, {
-    required double range_limit_ft,
-    required double range_step_ft,
-    required double time_step,
-    required int filter_flags,
-  }) => $allocator<BCLIBCFFI_TrajectoryRequest>()
-    ..ref.range_limit_ft = range_limit_ft
-    ..ref.range_step_ft = range_step_ft
-    ..ref.time_step = time_step
-    ..ref.filter_flags = filter_flags;
-}
-
+/// A wind segment (32 bytes). Segments are listed in order of `until_distance_ft`; the wind of a segment applies up to
+/// its `until_distance_ft` (the downrange x of the trajectory, in feet), and beyond the last segment there is no wind.
+/// `direction_from_rad` is the direction the wind comes FROM, in radians, as the core converts it: the wind vector is
+/// `(velocity_fps * cos(direction), 0, velocity_fps * sin(direction))` in the (x downrange, y up, z windage) frame, so
+/// 0 is a tailwind (blowing downrange) and pi/2 is a wind that blows toward +z.
 final class BCLIBCFFI_Wind extends ffi.Struct {
   @ffi.Double()
   external double velocity_fps;
@@ -1841,7 +1534,7 @@ final class BCLIBCFFI_Wind extends ffi.Struct {
   @ffi.Double()
   external double until_distance_ft;
 
-  /// < Sentinel for last segment (use BCLIBC_cMaxWindDistanceFeet)
+  /// < Stored by the core's wind segment and not read by any computation: it has no effect. Pass any value.
   @ffi.Double()
   external double max_distance_ft;
 
@@ -1858,33 +1551,27 @@ final class BCLIBCFFI_Wind extends ffi.Struct {
     ..ref.max_distance_ft = max_distance_ft;
 }
 
-/// Starting data of a zero search (see BCLIBCFFI_zero_init_shot).
+/// Mirrors the core's zero-initialisation data (48 bytes).
 final class BCLIBCFFI_ZeroInit extends ffi.Struct {
   /// < BCLIBCFFI_ZeroInitStatus
   @ffi.Int32()
   external int status;
 
-  /// < Padding, always 0.
   @ffi.Int32()
   external int reserved;
 
-  /// < Look angle; when status is DONE for a close shot, the barrel angle to use.
   @ffi.Double()
   external double look_angle_rad;
 
-  /// < Slant distance to the target.
   @ffi.Double()
   external double slant_range_ft;
 
-  /// < Horizontal distance to the target.
   @ffi.Double()
   external double target_x_ft;
 
-  /// < Target height.
   @ffi.Double()
   external double target_y_ft;
 
-  /// < Muzzle height relative to the sight line (negative sight height, cant applied).
   @ffi.Double()
   external double start_height_ft;
 
@@ -1907,12 +1594,8 @@ final class BCLIBCFFI_ZeroInit extends ffi.Struct {
     ..ref.start_height_ft = start_height_ft;
 }
 
-/// Outcome of BCLIBCFFI_zero_init_shot().
 enum BCLIBCFFI_ZeroInitStatus {
-  /// < A search is needed.
   BCLIBCFFI_ZERO_INIT_CONTINUE(0),
-
-  /// < The answer is already in look_angle_rad (very close or vertical shot).
   BCLIBCFFI_ZERO_INIT_DONE(1);
 
   final int value;
@@ -1927,16 +1610,22 @@ enum BCLIBCFFI_ZeroInitStatus {
   };
 }
 
-/// @brief Result of a lower-arc zero solve.
-///
-/// `point` is the terminal RANGE point evaluated by the successful
-/// zero-finding iteration. It is not obtained by a separate final
-/// trajectory integration.
+/// Result of a zero solve (144 bytes). `point` is the terminal RANGE point evaluated by the successful zero-finding
+/// iteration (no separate final integration) and is valid only if `has_point` is 1. `has_point` is an int32_t because
+/// the size of a C `_Bool` is not fixed for every binding generator. A fast-path result (a distance shorter than
+/// `allowed_zero_error_ft`, a close target, a look angle within `apex_is_max_range_rad` of vertical, a zero at the maximum range) has `has_point == 0` with BCLIBCFFI_OK: the
+/// `angle_rad` is valid, `point` is ALL ZERO BYTES (the library writes it so), and the wrapper decides what to do.
+/// A Python wrapper whose pure-Python engine raises for it raises SolverRuntimeError with exactly the text "Zero-angle
+/// fast path did not evaluate a trajectory point" (see docs/abi_v3/plan.md, section 2.1).
 final class BCLIBCFFI_ZeroPointResult extends ffi.Struct {
-  /// < Solved barrel elevation (radians).
   @ffi.Double()
   external double angle_rad;
 
-  /// < Terminal RANGE point of the solve.
   external BCLIBCFFI_TrajectoryData point;
+
+  @ffi.Int32()
+  external int has_point;
+
+  @ffi.Int32()
+  external int reserved;
 }
