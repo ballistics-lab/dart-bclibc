@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Pin `bclibc` to `v2.2.1-130-gab68dd7` (the C ABI v3 core, bclibc main `ab68dd7`; the first tag of it will be `v3.0.0`).
+
 ## [2.1.1] - 2026-11-21
 
 ### Changed

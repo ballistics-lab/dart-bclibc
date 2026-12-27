@@ -114,7 +114,9 @@ class AsyncCalculator {
 
   /// Async counterpart to [Calculator.getAtDistance].
   Future<TrajectoryData> getAtDistance(HitResult hit, Distance distance) =>
-      engine.asyncRun((e) => calcGetAtDistance(e, method, config, hit, distance));
+      engine.asyncRun(
+        (e) => calcGetAtDistance(e, method, config, hit, distance),
+      );
 
   /// Async counterpart to [Calculator.findApex].
   Future<TrajectoryData> findApex(Shot shot) =>
@@ -137,9 +139,8 @@ class AsyncCalculator {
   );
 
   /// Async counterpart to [Calculator.zeroAngle].
-  Future<Angular> zeroAngle(Shot shot, Distance distance) => engine.asyncRun(
-    (e) => calcZeroAngle(e, method, config, shot, distance),
-  );
+  Future<Angular> zeroAngle(Shot shot, Distance distance) =>
+      engine.asyncRun((e) => calcZeroAngle(e, method, config, shot, distance));
 
   /// Async counterpart to [Calculator.findZeroAngle].
   Future<Angular> findZeroAngle(
@@ -147,8 +148,7 @@ class AsyncCalculator {
     Distance distance, {
     bool lofted = false,
   }) => engine.asyncRun(
-    (e) =>
-        calcFindZeroAngle(e, method, config, shot, distance, lofted: lofted),
+    (e) => calcFindZeroAngle(e, method, config, shot, distance, lofted: lofted),
   );
 
   /// Async counterpart to [Calculator.zeroPoint].
@@ -161,8 +161,7 @@ class AsyncCalculator {
     Distance distance, {
     bool lofted = false,
   }) => engine.asyncRun(
-    (e) =>
-        calcFindZeroPoint(e, method, config, shot, distance, lofted: lofted),
+    (e) => calcFindZeroPoint(e, method, config, shot, distance, lofted: lofted),
   );
 
   /// Async counterpart to [Calculator.integrateRawAt].

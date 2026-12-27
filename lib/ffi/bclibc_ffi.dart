@@ -232,7 +232,8 @@ ffi.Pointer<BCLIBCFFI_BaseTrajData> _stepsToNative(
 /// (the smallest subnormal double, the integer 1, the address 1) into a zeroed buffer and the first byte that is not
 /// zero is its offset; a nested struct member is the offset of its first member.
 List<int> nativeLayoutValues() {
-  const mark = 5e-324; // the double with the bit pattern 1: its first byte is set, at the offset of the member
+  const mark =
+      5e-324; // the double with the bit pattern 1: its first byte is set, at the offset of the member
   final out = <int>[];
 
   void struct<T extends ffi.NativeType>(
@@ -435,8 +436,7 @@ List<int> libraryLayoutValues() {
 }
 
 /// The library's version string (`BCLIBCFFI_get_version`).
-String libraryVersion() =>
-    BCLIBCFFI_get_version().cast<Utf8>().toDartString();
+String libraryVersion() => BCLIBCFFI_get_version().cast<Utf8>().toDartString();
 
 /// Throws a [BcAbiMismatchError] unless the loaded library is the C ABI this wrapper was generated for: the version rule,
 /// then the layout rule (the first `BCLIBCFFI_LAYOUT_FIELD_COUNT` values of `BCLIBCFFI_get_layout` equal the layout of
@@ -552,7 +552,10 @@ class BcTrajSeq implements ffi.Finalizable {
     final data = BCLIBCFFI_traj_seq_data(_live, count);
     final n = count.value;
     if (n <= 0 || data == ffi.nullptr) return <BcBaseTrajData>[];
-    return List<BcBaseTrajData>.generate(n, (i) => _baseTrajFromNative(data[i]));
+    return List<BcBaseTrajData>.generate(
+      n,
+      (i) => _baseTrajFromNative(data[i]),
+    );
   });
 
   /// The step at [index]; a negative index counts from the end (the library normalises it once). An index outside the
