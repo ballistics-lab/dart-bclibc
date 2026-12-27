@@ -15,6 +15,7 @@
 // bclibc are versioned and published together from the same monorepo.
 
 import 'package:bclibc/ffi/bclibc_types.dart';
+import 'package:bclibc/src/calculator_core.dart';
 import 'package:bclibc/src/calculator_defaults.dart' show defaultConfig;
 import 'package:bclibc/src/shot.dart';
 import 'package:bclibc/src/trajectory_data.dart';
@@ -37,19 +38,18 @@ class AsyncCalculator {
   Future<Angular> barrelElevationForTarget(
     Shot shot,
     Distance targetDistance,
-  ) => engine.asyncBarrelElevationForTarget(
-    shot,
-    targetDistance,
-    method,
-    config,
+  ) => engine.asyncRun(
+    (e) =>
+        calcBarrelElevationForTarget(e, method, config, shot, targetDistance),
   );
 
   /// Async counterpart to [Calculator.aimingSolutionForTarget].
   Future<(Angular, Angular, TrajectoryData)> aimingSolutionForTarget(
     Shot shot,
     Distance targetDistance,
-  ) =>
-      engine.asyncAimingSolutionForTarget(shot, targetDistance, method, config);
+  ) => engine.asyncRun(
+    (e) => calcAimingSolutionForTarget(e, method, config, shot, targetDistance),
+  );
 
   /// Async counterpart to [Calculator.setWeaponZero].
   ///
@@ -73,20 +73,23 @@ class AsyncCalculator {
     int filterFlags = 8, // BCLIBCFFI_TrajFlag.BCLIBCFFI_TRAJ_FLAG_RANGE
     bool raiseRangeError = true,
     bool denseOutput = false,
-    double relativeTolerance = 1e-6,
-    double absoluteTolerance = 1e-6,
-  }) => engine.asyncFire(
-    shot: shot,
-    trajectoryRange: trajectoryRange,
-    trajectoryStep: trajectoryStep,
-    timeStep: timeStep,
-    filterFlags: filterFlags,
-    raiseRangeError: raiseRangeError,
-    denseOutput: denseOutput,
-    relativeTolerance: relativeTolerance,
-    absoluteTolerance: absoluteTolerance,
-    method: method,
-    config: config,
+    double? relativeTolerance,
+    double? absoluteTolerance,
+  }) => engine.asyncRun(
+    (e) => calcFire(
+      e,
+      method,
+      config,
+      shot: shot,
+      trajectoryRange: trajectoryRange,
+      trajectoryStep: trajectoryStep,
+      timeStep: timeStep,
+      filterFlags: filterFlags,
+      raiseRangeError: raiseRangeError,
+      denseOutput: denseOutput,
+      relativeTolerance: relativeTolerance,
+      absoluteTolerance: absoluteTolerance,
+    ),
   );
 
   /// Async counterpart to [Calculator.getAt].
@@ -96,17 +99,78 @@ class AsyncCalculator {
     double value, {
     double startFromTime = 0.0,
     int flag = 0,
-  }) => engine.asyncGetAt(
-    hit,
-    key,
-    value,
-    startFromTime: startFromTime,
-    flag: flag,
-    method: method,
-    config: config,
+  }) => engine.asyncRun(
+    (e) => calcGetAt(
+      e,
+      method,
+      config,
+      hit,
+      key,
+      value,
+      startFromTime: startFromTime,
+      flag: flag,
+    ),
   );
 
   /// Async counterpart to [Calculator.getAtDistance].
   Future<TrajectoryData> getAtDistance(HitResult hit, Distance distance) =>
-      engine.asyncGetAtDistance(hit, distance, method, config);
+      engine.asyncRun((e) => calcGetAtDistance(e, method, config, hit, distance));
+
+  /// Async counterpart to [Calculator.findApex].
+  Future<TrajectoryData> findApex(Shot shot) =>
+      engine.asyncRun((e) => calcFindApex(e, method, config, shot));
+
+  /// Async counterpart to [Calculator.findMaxRange].
+  Future<(Distance, Angular)> findMaxRange(
+    Shot shot, {
+    double lowAngleDeg = 0.0,
+    double highAngleDeg = 90.0,
+  }) => engine.asyncRun(
+    (e) => calcFindMaxRange(
+      e,
+      method,
+      config,
+      shot,
+      lowAngleDeg: lowAngleDeg,
+      highAngleDeg: highAngleDeg,
+    ),
+  );
+
+  /// Async counterpart to [Calculator.zeroAngle].
+  Future<Angular> zeroAngle(Shot shot, Distance distance) => engine.asyncRun(
+    (e) => calcZeroAngle(e, method, config, shot, distance),
+  );
+
+  /// Async counterpart to [Calculator.findZeroAngle].
+  Future<Angular> findZeroAngle(
+    Shot shot,
+    Distance distance, {
+    bool lofted = false,
+  }) => engine.asyncRun(
+    (e) =>
+        calcFindZeroAngle(e, method, config, shot, distance, lofted: lofted),
+  );
+
+  /// Async counterpart to [Calculator.zeroPoint].
+  Future<(Angular, TrajectoryData)> zeroPoint(Shot shot, Distance distance) =>
+      engine.asyncRun((e) => calcZeroPoint(e, method, config, shot, distance));
+
+  /// Async counterpart to [Calculator.findZeroPoint].
+  Future<(Angular, TrajectoryData)> findZeroPoint(
+    Shot shot,
+    Distance distance, {
+    bool lofted = false,
+  }) => engine.asyncRun(
+    (e) =>
+        calcFindZeroPoint(e, method, config, shot, distance, lofted: lofted),
+  );
+
+  /// Async counterpart to [Calculator.integrateRawAt].
+  Future<(BcBaseTrajData, TrajectoryData)> integrateRawAt(
+    Shot shot,
+    BcBaseTrajInterpKey key,
+    double value,
+  ) => engine.asyncRun(
+    (e) => calcIntegrateRawAt(e, method, config, shot, key, value),
+  );
 }

@@ -146,8 +146,13 @@ Angular calcBarrelElevationForTarget(
 /// a raw number in the preferred distance unit.
 ///
 /// With [denseOutput] the result also carries the accepted steps of the integrator ([HitResult.denseSteps]), which
-/// [calcGetAt] and [calcGetAtDistance] interpolate in; the adaptive methods run at [relativeTolerance] and
-/// [absoluteTolerance] (the fixed-step ones ignore them).
+/// [calcGetAt] and [calcGetAtDistance] interpolate in. The adaptive methods run at [relativeTolerance] and
+/// [absoluteTolerance] when they are given, else at those of [config] (the fixed-step ones ignore them).
+///
+/// A flight that ends before the range (the minimum velocity, the maximum drop or the minimum altitude of the config
+/// was reached) is a [TrajectoryRangeException]: thrown when [raiseRangeError] is set, else in [HitResult.error] of the
+/// result, which keeps the rows up to there. Every other failure of the engine is a [BcException], thrown the same way
+/// (with `raiseRangeError: false` it is in [HitResult.error] and the result has no rows).
 HitResult calcFire(
   BcEngine engine,
   BcIntegrationMethod method,
@@ -159,8 +164,8 @@ HitResult calcFire(
   int filterFlags = 8, // BCLIBCFFI_TrajFlag.BCLIBCFFI_TRAJ_FLAG_RANGE
   bool raiseRangeError = true,
   bool denseOutput = false,
-  double relativeTolerance = 1e-6,
-  double absoluteTolerance = 1e-6,
+  double? relativeTolerance,
+  double? absoluteTolerance,
 }) {
   final rangeFt = _toFeet(trajectoryRange);
   final stepFt = trajectoryStep != null ? _toFeet(trajectoryStep) : rangeFt;
@@ -170,35 +175,158 @@ HitResult calcFire(
     rangeStepFt: stepFt,
     timeStep: timeStep,
     filterFlags: filterFlags,
+    relativeTolerance: relativeTolerance,
+    absoluteTolerance: absoluteTolerance,
   );
 
   late List<BcTrajectoryData> rows;
+  late BcTerminationReason reason;
+  late int stepCount;
+  BcStepStats? stats;
   List<BcBaseTrajData>? steps;
   try {
     final bcShot = toBcShot(shot, method, config);
     if (denseOutput) {
-      final dense = engine.integrateDenseShot(
-        bcShot,
-        request,
-        relativeTolerance: relativeTolerance,
-        absoluteTolerance: absoluteTolerance,
-      );
+      final dense = engine.integrateDenseShot(bcShot, request);
       rows = dense.trajectory;
       steps = dense.steps;
+      reason = dense.reason;
+      stepCount = dense.integrationStepCount;
+      stats = dense.stats;
     } else {
-      rows = engine.integrateShot(bcShot, request).trajectory;
+      final hit = engine.integrateShot(bcShot, request);
+      rows = hit.trajectory;
+      reason = hit.reason;
+      stepCount = hit.integrationStepCount;
+      stats = hit.stats;
     }
   } on BcException catch (e) {
     if (raiseRangeError) rethrow;
     return HitResult(shot, [], filterFlags: filterFlags, error: e);
   }
 
+  final records = rows.map(toTrajectoryData).toList();
+  // 1 (the range was reached) is a normal end; 2, 3 and 4 are the three ways a flight stops short of it
+  final stoppedShort = reason != BcTerminationReason.targetRangeReached;
+  final error = stoppedShort ? TrajectoryRangeException(reason, records) : null;
+  if (error != null && raiseRangeError) throw error;
   return HitResult(
     shot,
-    rows.map(toTrajectoryData).toList(),
+    records,
     filterFlags: filterFlags,
+    error: error,
     denseSteps: steps,
+    terminationReason: reason,
+    integrationStepCount: stepCount,
+    stepStats: stats,
   );
+}
+
+/// The apex of the flight as a record flagged `TrajFlag.apex` (`find_apex`).
+TrajectoryData calcFindApex(
+  BcEngine engine,
+  BcIntegrationMethod method,
+  BcConfig config,
+  Shot shot,
+) => toTrajectoryData(engine.findApexShot(toBcShot(shot, method, config)));
+
+/// The maximum slant range along the look angle and the elevation that reaches it, searched between [lowAngleDeg] and
+/// [highAngleDeg] (`find_max_range`; the bracket of the Python spec is 0..90).
+(Distance, Angular) calcFindMaxRange(
+  BcEngine engine,
+  BcIntegrationMethod method,
+  BcConfig config,
+  Shot shot, {
+  double lowAngleDeg = 0.0,
+  double highAngleDeg = 90.0,
+}) {
+  final r = engine.findMaxRangeShot(
+    toBcShot(shot, method, config),
+    lowAngleDeg: lowAngleDeg,
+    highAngleDeg: highAngleDeg,
+  );
+  return (
+    Distance(r.maxRangeFt, Unit.foot),
+    Angular(r.angleAtMaxRad, Unit.radian),
+  );
+}
+
+/// The TOTAL barrel elevation (above the horizontal) that hits the line of sight [distance] away: Newton's method with
+/// Ridder's as the fallback (`zero_angle`). [calcBarrelElevationForTarget] is the elevation relative to the look angle.
+Angular calcZeroAngle(
+  BcEngine engine,
+  BcIntegrationMethod method,
+  BcConfig config,
+  Shot shot,
+  Distance distance,
+) => Angular(
+  engine.findZeroAngleShot(toBcShot(shot, method, config), _toFeet(distance)),
+  Unit.radian,
+);
+
+/// The same by Ridder's method only (`find_zero_angle`); [lofted] selects the high arc.
+Angular calcFindZeroAngle(
+  BcEngine engine,
+  BcIntegrationMethod method,
+  BcConfig config,
+  Shot shot,
+  Distance distance, {
+  bool lofted = false,
+}) => Angular(
+  engine.findZeroAngleRidderShot(
+    toBcShot(shot, method, config),
+    _toFeet(distance),
+    lofted: lofted,
+  ),
+  Unit.radian,
+);
+
+/// The total elevation and the point of the iteration that found it (`zero_point`). A fast path that evaluates no point
+/// (a very close target, a vertical shot) is a [BcException].
+(Angular, TrajectoryData) calcZeroPoint(
+  BcEngine engine,
+  BcIntegrationMethod method,
+  BcConfig config,
+  Shot shot,
+  Distance distance,
+) {
+  final r = engine.findZeroPointShot(
+    toBcShot(shot, method, config),
+    _toFeet(distance),
+  );
+  return (Angular(r.angleRad, Unit.radian), toTrajectoryData(r.point));
+}
+
+/// The same by Ridder's method only (`find_zero_point`).
+(Angular, TrajectoryData) calcFindZeroPoint(
+  BcEngine engine,
+  BcIntegrationMethod method,
+  BcConfig config,
+  Shot shot,
+  Distance distance, {
+  bool lofted = false,
+}) {
+  final r = engine.findZeroPointRidderShot(
+    toBcShot(shot, method, config),
+    _toFeet(distance),
+    lofted: lofted,
+  );
+  return (Angular(r.angleRad, Unit.radian), toTrajectoryData(r.point));
+}
+
+/// Integrates until [key] reaches [value] and returns the interpolated raw step (ft, ft/s; its `mach` is the speed of
+/// sound) and its full record (`integrate_raw_at`). A trajectory that never gets there is a [BcException] of kind
+/// [BcErrorKind.interception], with the last valid point in [BcException.interception].
+(BcBaseTrajData, TrajectoryData) calcIntegrateRawAt(
+  BcEngine engine,
+  BcIntegrationMethod method,
+  BcConfig config,
+  Shot shot,
+  BcBaseTrajInterpKey key,
+  double value,
+) {
+  final r = engine.integrateAtShot(toBcShot(shot, method, config), key, value);
+  return (r.rawData, toTrajectoryData(r.fullData));
 }
 
 /// The point of the trajectory where [key] reaches [value], interpolated in the dense output of [hit] (it must have been
