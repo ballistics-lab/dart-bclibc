@@ -11,6 +11,7 @@
 @TestOn('browser')
 library;
 
+import 'package:bclibc/ffi/bclibc_abi.dart';
 import 'package:bclibc/ffi/bclibc_ffi_web.dart';
 import 'package:test/test.dart';
 
@@ -367,5 +368,153 @@ void main() {
       expect(full.heightFt, closeTo(row.heightFt, 0.01));
       expect(full.velocityFps, closeTo(row.velocityFps, 0.5));
     });
+  });
+
+  group('ABI v3 rules', () {
+    test(
+      'the wasm32 layout table is the 97 values of get_layout (checked at load)',
+      () {
+        expect(wasm32LayoutValues().length, bcLayoutFieldCount);
+        // a library whose table differs is refused, with the member named
+        final bad = [...wasm32LayoutValues()]..[0] += 8;
+        expect(
+          () => checkLayout(bad, wasm32LayoutValues()),
+          throwsA(isA<BcAbiMismatchError>()),
+        );
+      },
+    );
+
+    test('the version rule', () {
+      checkAbiVersion('2.2.1-130-gab68dd7');
+      checkAbiVersion('3.0.5');
+      expect(
+        () => checkAbiVersion('4.0.0'),
+        throwsA(isA<BcAbiMismatchError>()),
+      );
+      expect(
+        () => checkAbiVersion('2.2.1'),
+        throwsA(isA<BcAbiMismatchError>()),
+      );
+    });
+
+    test(
+      'the reserved and unknown statuses are runtime errors; the core decoration is stripped',
+      () {
+        for (final code in [5, 99]) {
+          final e = BcException.fromStatus(
+            code: code,
+            message: 'm',
+            f64_0: 0,
+            f64_1: 0,
+            f64_2: 0,
+            i32_0: 0,
+          );
+          expect(e.kind, BcErrorKind.runtime);
+        }
+        expect(stripCoreDecoration('Value error (X).'), 'X.');
+        expect(stripCoreDecoration('Value error (a) b (c)'), 'a) b (c');
+        expect(stripCoreDecoration('Value error()'), 'Value error()');
+      },
+    );
+
+    test('rows of an integrate are copied out before the next one', () {
+      final request = BcTrajectoryRequest(
+        rangeLimitFt: 3000,
+        rangeStepFt: 300,
+        timeStep: 0,
+        filterFlags: 8,
+      );
+      final first = bc.integrateShot(
+        _makeShot(barrelElevationRad: 0.004),
+        request,
+      );
+      final snapshot = [for (final r in first.trajectory) r.heightFt];
+      bc.integrateShot(
+        _makeShot(barrelElevationRad: 0.02),
+        BcTrajectoryRequest(
+          rangeLimitFt: 1500,
+          rangeStepFt: 100,
+          timeStep: 0,
+          filterFlags: 8,
+        ),
+      );
+      expect([for (final r in first.trajectory) r.heightFt], snapshot);
+    });
+
+    test('adaptive methods report step statistics, tolerances change them', () {
+      BcTrajectoryRequest request(double tol) => BcTrajectoryRequest(
+        rangeLimitFt: 3000,
+        rangeStepFt: 300,
+        timeStep: 0,
+        filterFlags: 8,
+        relativeTolerance: tol,
+        absoluteTolerance: tol,
+      );
+      final shot = _makeShot(
+        barrelElevationRad: 0.004,
+        method: BcIntegrationMethod.dopri,
+      );
+      final loose = bc.integrateDenseShot(shot, request(1e-3));
+      final tight = bc.integrateDenseShot(shot, request(1e-10));
+      expect(tight.stats!.accepted, greaterThan(loose.stats!.accepted));
+      expect(loose.integrationStepCount, greaterThan(0));
+      expect(
+        () => bc.integrateShot(shot, request(-1)),
+        throwsA(
+          isA<BcException>().having(
+            (e) => e.kind,
+            'kind',
+            BcErrorKind.invalidArgument,
+          ),
+        ),
+      );
+    });
+
+    test('a close target has no trajectory point', () {
+      final shot = BcShot(
+        bc: 0.279,
+        weightGrain: 300,
+        diameterInch: 0.338,
+        lengthInch: 1.3,
+        muzzleVelocityFps: 2750,
+        sightHeightFt: 0.2,
+        twistInch: 10,
+        tempC: 15,
+        pressureHpa: 1013.25,
+        altitudeFt: 0,
+        humidity: 0,
+        dragTable: _g7Table,
+        lookAngleRad: 0,
+        barrelElevationRad: 0.004,
+        method: BcIntegrationMethod.rk4,
+      );
+      expect(
+        () => bc.findZeroPointShot(shot, 0.05),
+        throwsA(
+          isA<BcException>().having(
+            (e) => e.message,
+            'message',
+            bcNoZeroPointMessage,
+          ),
+        ),
+      );
+    });
+
+    test(
+      'dispose destroys the engines, twice is fine, a use afterwards throws',
+      () async {
+        final own = await BcLibCWeb.open();
+        own.findApexShot(_makeShot(barrelElevationRad: 0.01));
+        final engine = own.engineFor(BcIntegrationMethod.rk4);
+        own.dispose();
+        own.dispose();
+        expect(engine.isDisposed, isTrue);
+        expect(() => own.engineFor(BcIntegrationMethod.rk4), throwsStateError);
+        expect(
+          () => engine.findApex(_makeShot(barrelElevationRad: 0.01)),
+          throwsStateError,
+        );
+      },
+    );
   });
 }

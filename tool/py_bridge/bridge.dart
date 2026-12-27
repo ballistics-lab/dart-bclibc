@@ -13,13 +13,17 @@
 //
 //   {"id":1,"op":"integrate","method":"rk4","config":{...},"shot":{...},
 //    "range_ft":..,"step_ft":..,"time_step":..,"flags":..}
-//   (an "integrate" with "dense":true also answers the accepted steps of the integrator, "dense_steps", and for the
-//    adaptive methods their statistics, "stats"; "rtol"/"atol" are the tolerances of those, default 1e-6 each)
-//   {"id":2,"op":"zero_point","method":"rk4","config":{...},"shot":{...},"distance_ft":..}
-//   {"id":3,"op":"zero_angle", ...same...}
-//   {"id":4,"op":"max_range","method":..,"config":..,"shot":..,"low_deg":..,"high_deg":..}
-//   {"id":5,"op":"apex", ...shot...}
-//   {"id":6,"op":"info"}
+//   (an "integrate" with "dense":true also answers the accepted steps of the integrator, "dense_steps"; for the adaptive
+//    methods every integrate answers their statistics, "stats". The tolerances of those are "relative_tolerance" and
+//    "absolute_tolerance" of "config", default 1e-6 each, and apply to every operation)
+//   {"id":2,"op":"zero_point","method":"rk4","config":{...},"shot":{...},"distance_ft":..}   (Newton, Ridder as the fallback)
+//   {"id":3,"op":"zero_angle", ...same...}                                                    (the same, the angle only)
+//   {"id":4,"op":"find_zero_point", ...same..., "lofted":false}                               (Ridder's method)
+//   {"id":5,"op":"find_zero_angle", ...same..., "lofted":false}
+//   {"id":6,"op":"max_range","method":..,"config":..,"shot":..,"low_deg":..,"high_deg":..}
+//   {"id":7,"op":"apex", ...shot...}
+//   {"id":8,"op":"raw_at", ...shot..., "key":"position.x","value":..}   (integrate_raw_at: the raw step and the full row)
+//   {"id":9,"op":"info"}
 //
 // Replies: {"id":N,"ok":true,"result":{...}} or
 //          {"id":N,"ok":false,"error":{"kind":"out_of_range|zero_finding|domain|invalid_argument|out_of_bounds|runtime|solver|dart",...}}
@@ -50,6 +54,8 @@ BcConfig _config(Map<String, dynamic> j) => BcConfig(
   maxIterations: (j['max_iterations'] as num).toInt(),
   gravityConstant: _d(j['gravity_constant']),
   minimumAltitude: _d(j['minimum_altitude']),
+  relativeTolerance: _dn(j['relative_tolerance']) ?? 1e-6,
+  absoluteTolerance: _dn(j['absolute_tolerance']) ?? 1e-6,
 );
 
 BcIntegrationMethod _method(String name) => switch (name) {
@@ -60,6 +66,18 @@ BcIntegrationMethod _method(String name) => switch (name) {
   'dopri' => BcIntegrationMethod.dopri,
   'tsitouras' => BcIntegrationMethod.tsitouras,
   _ => throw ArgumentError('Unknown integration method: $name'),
+};
+
+BcBaseTrajInterpKey _interpKey(String key) => switch (key) {
+  'time' => BcBaseTrajInterpKey.time,
+  'mach' => BcBaseTrajInterpKey.mach,
+  'position.x' => BcBaseTrajInterpKey.posX,
+  'position.y' => BcBaseTrajInterpKey.posY,
+  'position.z' => BcBaseTrajInterpKey.posZ,
+  'velocity.x' => BcBaseTrajInterpKey.velX,
+  'velocity.y' => BcBaseTrajInterpKey.velY,
+  'velocity.z' => BcBaseTrajInterpKey.velZ,
+  _ => throw ArgumentError('Unknown interpolation key: $key'),
 };
 
 Shot _shot(Map<String, dynamic> j) {
@@ -171,8 +189,6 @@ Map<String, Object?> _handle(BcEngine engine, Map<String, dynamic> req) {
         final r = engine.integrateDenseShot(
           toBcShot(shot, method, config),
           request,
-          relativeTolerance: _dn(req['rtol']) ?? 1e-6,
-          absoluteTolerance: _dn(req['atol']) ?? 1e-6,
         );
         return {
           'reason': r.reason.value,
@@ -192,6 +208,12 @@ Map<String, Object?> _handle(BcEngine engine, Map<String, dynamic> req) {
         'rows': result.trajectory
             .map((r) => _row(toTrajectoryData(r)))
             .toList(),
+        'stats': result.stats == null
+            ? null
+            : {
+                'accepted': result.stats!.accepted,
+                'rejected': result.stats!.rejected,
+              },
       };
     case 'zero_point':
       final r = engine.findZeroPointShot(
@@ -208,6 +230,34 @@ Map<String, Object?> _handle(BcEngine engine, Map<String, dynamic> req) {
           toBcShot(shot, method, config),
           _d(req['distance_ft']),
         ),
+      };
+    case 'find_zero_angle':
+      return {
+        'angle_rad': engine.findZeroAngleRidderShot(
+          toBcShot(shot, method, config),
+          _d(req['distance_ft']),
+          lofted: req['lofted'] == true,
+        ),
+      };
+    case 'find_zero_point':
+      final r = engine.findZeroPointRidderShot(
+        toBcShot(shot, method, config),
+        _d(req['distance_ft']),
+        lofted: req['lofted'] == true,
+      );
+      return {
+        'angle_rad': r.angleRad,
+        'point': _row(toTrajectoryData(r.point)),
+      };
+    case 'raw_at':
+      final hit = engine.integrateAtShot(
+        toBcShot(shot, method, config),
+        _interpKey(req['key'] as String),
+        _d(req['value']),
+      );
+      return {
+        'raw': _stepRow(hit.rawData),
+        'point': _row(toTrajectoryData(hit.fullData)),
       };
     case 'max_range':
       final r = engine.findMaxRangeShot(
@@ -237,6 +287,7 @@ Map<String, Object?> _error(Object e) {
         BcErrorKind.invalidArgument => 'invalid_argument',
         BcErrorKind.outOfBounds => 'out_of_bounds',
         BcErrorKind.logic || BcErrorKind.runtime => 'runtime',
+        BcErrorKind.interception => 'interception',
         _ => 'solver',
       },
       'code': e.code,
@@ -247,6 +298,12 @@ Map<String, Object?> _error(Object e) {
       'zero_finding_error': e.zeroFindingError,
       'last_barrel_elevation_rad': e.lastBarrelElevationRad,
       'iterations_count': e.iterationsCount,
+      'interception': e.interception == null
+          ? null
+          : {
+              'raw': _stepRow(e.interception!.rawData),
+              'point': _row(toTrajectoryData(e.interception!.fullData)),
+            },
       'requested_value': e.requestedValue,
       'minimum_value': e.minimumValue,
       'maximum_value': e.maximumValue,

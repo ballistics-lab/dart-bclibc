@@ -15,8 +15,8 @@ dependencies = ["py-ballisticcalc>=3.0.0b3", "typing_extensions"]
 rk4 = "dart_bclibc.pybc:DartBclibcRK4Engine"
 euler = "dart_bclibc.pybc:DartBclibcEulerEngine"
 verlet = "dart_bclibc.pybc:DartBclibcVerletEngine"
-rkck = "dart_bclibc.pybc:DartBclibcRkckEngine"
-dopri = "dart_bclibc.pybc:DartBclibcDopriEngine"
+rkck = "dart_bclibc.pybc:DartBclibcCashKarpEngine"
+dopri = "dart_bclibc.pybc:DartBclibcDormandPrinceEngine"
 tsitouras = "dart_bclibc.pybc:DartBclibcTsitourasEngine"
 
 [tool.setuptools]
