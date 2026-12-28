@@ -136,8 +136,8 @@ void main() {
     });
 
     test('development builds before the v3 tag skip the major check', () {
-      ok('2.2.1-132-g637e0f3'); // git describe of the pinned core
-      ok('0.1.0-git-637e0f3');
+      ok('2.2.1-134-g6d62dbd'); // git describe of the pinned core
+      ok('0.1.0-git-6d62dbd');
       ok('0.1.0-dev');
       refused('2.2.1'); // a tagged v2 release is a v2 library
       refused('2.2.1-rc1');

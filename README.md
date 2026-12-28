@@ -89,7 +89,7 @@ runs a call on and destroys it afterwards), so there is nothing to lock.
 
 `BcLibC.open()` / `BcLibCWeb.open()` verify the library before use and throw `BcAbiMismatchError` when it is not the C ABI v3
 this package was written for: the version (same major, library minor not older, patch ignored; a development build such as
-`2.2.1-132-g637e0f3` is accepted) and the layout (`BCLIBCFFI_get_layout`: 97 values, compared with the offsets of the Dart structs
+`2.2.1-134-g6d62dbd` is accepted) and the layout (`BCLIBCFFI_get_layout`: 97 values, compared with the offsets of the Dart structs
 on native and with the wasm32 table on the web).
 
 ---
