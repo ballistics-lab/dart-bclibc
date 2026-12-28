@@ -13,9 +13,10 @@ The package is now a thin layer over the C ABI v3 of bclibc: it marshals units a
 ballistics logic of its own. Authority order: the Python spec (py-ballisticcalc) -> bclibc -> this wrapper.
 
 ### Changed
-- Pin `bclibc` to `v2.2.1-134-g6d62dbd` (the C ABI v3 core, bclibc main `6d62dbd`; the first tag of it will be `v3.0.0`). The FFI
+- Pin `bclibc` to `v2.2.1-135-g8b49e3f` (the C ABI v3 core, bclibc main `8b49e3f`; the first tag of it will be `v3.0.0`). The FFI
   bindings are regenerated and the embedded wasm module is rebuilt from it.
-  The core now keeps a zero-down root found at the very end of a truncated step (bclibc #67); the ABI is unchanged.
+  The core now keeps a zero-down root found at the very end of a truncated step (bclibc #67) and the terminal row of a flight stopped
+  on a limit survives an event row at the same instant (bclibc #68); the ABI is unchanged.
 - The library hands out opaque handles now (`BCLIBCFFI_Engine`, `BCLIBCFFI_TrajSeq`): `BcNativeEngine` / `BcWebEngine` and
   `BcTrajSeq` are `Finalizable` (a `NativeFinalizer` on the library's destroy function) with an explicit, idempotent
   `dispose()`; a use after `dispose()` is a `StateError`. `BcLibC` / `BcLibCWeb` keep one engine per integration method, created on
@@ -25,7 +26,7 @@ ballistics logic of its own. Authority order: the Python spec (py-ballisticcalc)
   nothing of the shot lives in the library between calls. The rows `engine_integrate` borrows are copied out before anything else
   is called. The integration step is left to the library (`cStepMultiplier` times the method's base step).
 - `BcLibC.open()` / `BcLibCWeb.open()` check the library at load time and throw `BcAbiMismatchError` (a `StateError`): the version
-  (the same major, a library minor not older than the wrapper's, patch ignored; a development build such as `2.2.1-134-g6d62dbd`
+  (the same major, a library minor not older than the wrapper's, patch ignored; a development build such as `2.2.1-135-g8b49e3f`
   or `0.1.0-dev` skips the major check) and the layout (the first 97 values of `BCLIBCFFI_get_layout` against the offsets of the
   Dart structs, or the wasm32 table of the web backend).
 - Status mapping: the reserved status 5 and any status unknown to the package are a `BcException` of kind `runtime`;

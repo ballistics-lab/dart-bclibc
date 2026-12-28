@@ -385,7 +385,7 @@ void main() {
     );
 
     test('the version rule', () {
-      checkAbiVersion('2.2.1-134-g6d62dbd');
+      checkAbiVersion('2.2.1-135-g8b49e3f');
       checkAbiVersion('3.0.5');
       expect(
         () => checkAbiVersion('4.0.0'),
