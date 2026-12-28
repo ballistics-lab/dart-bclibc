@@ -89,7 +89,7 @@ runs a call on and destroys it afterwards), so there is nothing to lock.
 
 `BcLibC.open()` / `BcLibCWeb.open()` verify the library before use and throw `BcAbiMismatchError` when it is not the C ABI v3
 this package was written for: the version (same major, library minor not older, patch ignored; a development build such as
-`2.2.1-130-gab68dd7` is accepted) and the layout (`BCLIBCFFI_get_layout`: 97 values, compared with the offsets of the Dart structs
+`2.2.1-132-g637e0f3` is accepted) and the layout (`BCLIBCFFI_get_layout`: 97 values, compared with the offsets of the Dart structs
 on native and with the wasm32 table on the web).
 
 ---
@@ -300,9 +300,7 @@ make py-test     # py-ballisticcalc's own tests through the Dart package (python
 `test/convergence_test.dart` runs the shared convergence fixture of bclibc (`bclibc/tests/convergence/convergence.json`: 24 shots,
 1278 cases, the numbers of the pure-Python spec) through the public API on the native backend. It reads
 `$BCLIBC_CONVERGENCE_DIR/convergence.json` if the variable is set; a missing fixture skips it locally and fails it when `CI` is
-set. The cases of the known disagreement `adaptive-stop-overshoot` (the adaptive methods end a flight that stops on a limit at the
-end of the last large step) are strict expected failures: they fail when the core starts to agree with the spec. The web backend
-runs the same core as a wasm module and is covered by `test/web/`; the fixture is a file, which the browser test runner cannot read.
+set. The web backend runs the same core as a wasm module and is covered by `test/web/`; the fixture is a file, which the browser test runner cannot read.
 
 After bumping the `bclibc` submodule, rebuild the embedded wasm module with
 `uv run --with ziglang make build-wasm`; `make verify-bclibc` (also run in CI,

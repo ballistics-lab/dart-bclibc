@@ -18,8 +18,8 @@
 // (winds with `until`, look angle, hold, cant, powder sensitivity, custom drag table, vacuum, engine `config`) goes through
 // the public API. An unknown op or config name throws; it is never skipped silently.
 //
-// Known disagreements ([findings]) are strict expected failures: while the core still disagrees they pass as "known
-// disagreement"; as soon as the core agrees with the spec they FAIL, so that the entry is removed.
+// Known disagreements ([findings], none at the moment) are strict expected failures: while the core still disagrees they
+// pass as "known disagreement"; as soon as the core agrees with the spec they FAIL, so that the entry is removed.
 //
 //   dart test test/convergence_test.dart
 @TestOn('vm')
@@ -399,19 +399,8 @@ class Finding {
   const Finding(this.id, this.reason, this.applies, this.covers);
 }
 
-final List<Finding> findings = [
-  Finding(
-    'adaptive-stop-overshoot',
-    'a flight that ends on cMinimumAltitude or cMinimumVelocity is carried by the adaptive engines to the end of the last '
-        'accepted (large) step, where the spec stops within one small step of the limit: the last row is off by up to ~10 % '
-        'in a steep downhill shot, and tsitouras emits one more range row past the speed limit',
-    (c) =>
-        c['op'] == 'integrate' &&
-        const ['steep_down_45', 'min_velocity_stop'].contains(c['shot']) &&
-        c['tolerance'] == 'adaptive',
-    (path) => path.startsWith('.rows'),
-  ),
-];
+// None at the moment: the core agrees with the spec on every case. An entry here is a strict expected failure.
+final List<Finding> findings = [];
 
 List<Mismatch> unexplained(
   List<Finding> known,

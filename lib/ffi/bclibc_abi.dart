@@ -185,7 +185,7 @@ final RegExp _untaggedBuild = RegExp(r'^0\.1\.0-(?:git-[0-9a-zA-Z]+|dev)$');
 /// The library's version is the numeric MAJOR.MINOR.PATCH prefix of `BCLIBCFFI_get_version()`; it is compatible when its
 /// MAJOR equals [major] and its MINOR is at least [minor] (a newer minor only adds); PATCH is ignored. Not an error: a
 /// string without a numeric prefix, a development build before the v3.0.0 tag (it reports the `git describe` of its
-/// checkout, for example `2.2.1-130-gab68dd7`: the previous major plus a describe tail), and the two forms of a build
+/// checkout, for example `2.2.1-132-g637e0f3`: the previous major plus a describe tail), and the two forms of a build
 /// that has no tag at all (`0.1.0-git-<hash>`, `0.1.0-dev`).
 void checkAbiVersion(
   String version, {
