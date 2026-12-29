@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- `TrajFlag.getName` now returns exactly what `TrajFlag.name` of the spec (py_ballisticcalc) returns for every value: `ZERO` for 3
+  (was `ZERO_UP|ZERO_DOWN`), `ALL` for 31, `MRT` for 32 (was `UNKNOWN`), and combinations such as `ZERO|MACH` (7), `ZERO|APEX` (19),
+  `MACH|MRT` (36), `RANGE|MRT` (40). This is cosmetic: it changes the flag column of `TrajectoryData.formatted()` and the names in
+  the `... was not requested in trajectory.` `StateError` (`ZERO was not requested ...`, `MRT was not requested ...`).
+
 ## [3.0.0] - 2026-12-27
 
 The package is now a thin layer over the C ABI v3 of bclibc: it marshals units and arguments and calls the library, and has no

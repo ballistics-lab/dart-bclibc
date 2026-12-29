@@ -18,15 +18,36 @@ enum TrajFlag {
   final int value;
   const TrajFlag(this.value);
 
+  // The names of `TrajFlag` of py_ballisticcalc, by ascending value (ZERO and ALL are names of their own, as in the spec).
+  static const _names = <(int, String)>[
+    (1, 'ZERO_UP'),
+    (2, 'ZERO_DOWN'),
+    (3, 'ZERO'),
+    (4, 'MACH'),
+    (8, 'RANGE'),
+    (16, 'APEX'),
+    (31, 'ALL'),
+    (32, 'MRT'),
+  ];
+
+  /// The name of a flag value, as `TrajFlag.name` of the spec: a value that is a flag itself (0, 1, 2, 3, 4, 8, 16, 31,
+  /// 32) gives its name, anything else the names of the flags it contains joined with `|` (ZERO_UP and ZERO_DOWN
+  /// together are `ZERO`, the other flags are listed as they are), or `UNKNOWN` when it contains none.
   static String getName(int flagValue) {
-    if (flagValue == 0) return "NONE";
-    List<String> parts = [];
-    if (flagValue & zeroUp.value != 0) parts.add("ZERO_UP");
-    if (flagValue & zeroDown.value != 0) parts.add("ZERO_DOWN");
-    if (flagValue & mach.value != 0) parts.add("MACH");
-    if (flagValue & range.value != 0) parts.add("RANGE");
-    if (flagValue & apex.value != 0) parts.add("APEX");
-    return parts.isEmpty ? "UNKNOWN" : parts.join("|");
+    if (flagValue == 0) return 'NONE';
+    for (final (bit, name) in _names) {
+      if (flagValue == bit) return name;
+    }
+    final parts = [
+      for (final (bit, name) in _names)
+        if (flagValue & bit == bit) name,
+    ];
+    if (parts.contains('ZERO_UP') && parts.contains('ZERO_DOWN')) {
+      parts
+        ..remove('ZERO_UP')
+        ..remove('ZERO_DOWN');
+    }
+    return parts.isEmpty ? 'UNKNOWN' : parts.join('|');
   }
 }
 
