@@ -57,6 +57,8 @@ jobs:
           --exclude-tags=browser
           test/ffi_test.dart test/hit_result_test.dart test/unit_test.dart
           test/async_calculator_test.dart test/dense_calculator_test.dart test/hook_test.dart
+          test/abi_test.dart test/calculator_test.dart test/convergence_test.dart test/terminal_row_test.dart
+          test/calculator_e2e_test.dart test/trajectory_data_test.dart test/bclibc_types_test.dart test/shot_test.dart
 
       - name: Upload coverage data
         if: ${{ !cancelled() }} # keep coverage data even if a test fails
