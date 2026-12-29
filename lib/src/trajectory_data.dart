@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
-import 'package:bclibc/ffi/bclibc_types.dart' show BcBaseTrajData;
+import 'package:bclibc/ffi/bclibc_types.dart'
+    show BcBaseTrajData, BcStepStats, BcTerminationReason;
 import 'package:bclibc/src/unit.dart';
 import 'package:bclibc/src/shot.dart';
 
@@ -99,6 +100,25 @@ class TrajectoryData {
   );
 }
 
+/// The flight ended before the requested range: the minimum velocity, the maximum drop or the minimum altitude of the
+/// engine config was reached (`RangeError` of py_ballisticcalc). The rows up to there are in [records]; they are also
+/// in [HitResult.records] of the result when it is returned instead of thrown (`raiseRangeError: false`).
+class TrajectoryRangeException implements Exception {
+  final BcTerminationReason reason;
+  final List<TrajectoryData> records;
+  const TrajectoryRangeException(this.reason, this.records);
+
+  String get description => switch (reason) {
+    BcTerminationReason.minimumVelocityReached => 'Minimum velocity reached',
+    BcTerminationReason.maximumDropReached => 'Maximum drop reached',
+    BcTerminationReason.minimumAltitudeReached => 'Minimum altitude reached',
+    _ => 'Terminated: ${reason.name}',
+  };
+
+  @override
+  String toString() => 'TrajectoryRangeException: $description';
+}
+
 class HitResult extends Iterable<TrajectoryData> {
   static final _eventFlags =
       TrajFlag.zero.value |
@@ -113,6 +133,14 @@ class HitResult extends Iterable<TrajectoryData> {
   final int filterFlags;
   final Exception? error;
 
+  /// Why the integration ended (null for a result that failed: see [error]). A [TrajectoryRangeException] is in [error]
+  /// when it ended before the requested range.
+  final BcTerminationReason? terminationReason;
+
+  /// The number of integration steps of this run, and, for an adaptive method, how many were accepted and rejected.
+  final int integrationStepCount;
+  final BcStepStats? stepStats;
+
   /// The accepted steps of the integrator (dense output), in time order; null unless the shot was fired with
   /// `denseOutput: true`. `Calculator.getAt` / `getAtDistance` interpolate in them (the interpolation is the library's).
   final List<BcBaseTrajData>? denseSteps;
@@ -123,6 +151,9 @@ class HitResult extends Iterable<TrajectoryData> {
     this.filterFlags = 0,
     this.error,
     List<BcBaseTrajData>? denseSteps,
+    this.terminationReason,
+    this.integrationStepCount = 0,
+    this.stepStats,
   }) : records = List.unmodifiable(records),
        denseSteps = denseSteps == null ? null : List.unmodifiable(denseSteps);
 

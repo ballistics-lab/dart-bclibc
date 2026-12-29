@@ -13,7 +13,7 @@ Dart FFI bindings for the [bclibc](https://github.com/ballistics-lab/bclibc) bal
 [![coverage]][CodecovUrl]
 [![CI](https://github.com/ballistics-lab/dart-bclibc/actions/workflows/ci.yml/badge.svg)](https://github.com/ballistics-lab/dart-bclibc/actions/workflows/ci.yml)
 
-A thin, zero-copy Dart wrapper around `libbclibc_ffi` — a high-performance 3-DOF + spin drift ballistic solver engine with RK4/Euler/Velocity Verlet integration. Ships the [bclibc](https://github.com/ballistics-lab/bclibc) C++ source in the package; no pre-built binaries and no downloads.
+A thin Dart wrapper around `libbclibc_ffi` (bclibc **C ABI v3**) — a high-performance 3-DOF + spin drift ballistic solver engine with six integration methods (RK4, Euler, Velocity Verlet, and the adaptive Cash-Karp, Dormand-Prince and Tsitouras). The wrapper marshals units and arguments and calls the library; the ballistics is the library's, and the authority order is the Python spec ([py-ballisticcalc](https://github.com/o-murphy/py-ballisticcalc)) → bclibc → this package. Ships the [bclibc](https://github.com/ballistics-lab/bclibc) C++ source in the package; no pre-built binaries and no downloads.
 
 One package for Dart, Flutter and the web — no companion package. Native targets get the library from a build hook that compiles the bundled sources (`dart run`, `dart test`, `flutter build` and `flutter test` all work, offline, no setup); web targets run the engine as a wasm module embedded in the package.
 
@@ -49,7 +49,7 @@ One package for Dart, Flutter and the web — no companion package. Native targe
 ```dart
 import 'package:bclibc/bclibc.dart';
 
-final bc = BcLibC.open(); // loads the native library once
+final bc = BcLibC.open(); // loads the native library once and checks its version and layout
 
 final shot = BcShot(
   bc: 0.295,
@@ -75,7 +75,22 @@ final hit = bc.integrateShot(
 for (final pt in hit.trajectory) {
   print('${pt.distanceFt} ft  ${pt.velocityFps} fps  ${pt.heightFt} ft');
 }
+
+bc.dispose(); // destroys the engines (also done by a finalizer when `bc` is garbage collected)
 ```
+
+### Engines, lifetime and isolates
+
+The library hands out opaque handles. `BcLibC` (native) and `BcLibCWeb` (web) keep **one engine per integration method**, created
+on first use; `dispose()` destroys them (idempotent; a call afterwards is a `StateError`). `BcNativeEngine` / `BcWebEngine` and
+`BcTrajSeq` can also be used directly; they are `Finalizable` and have an explicit `dispose()` too. An engine belongs to the
+isolate that created it: the VM refuses to send one to another isolate (`AsyncCalculator` opens its own in each isolate it
+runs a call on and destroys it afterwards), so there is nothing to lock.
+
+`BcLibC.open()` / `BcLibCWeb.open()` verify the library before use and throw `BcAbiMismatchError` when it is not the C ABI v3
+this package was written for: the version (same major, library minor not older, patch ignored; a development build such as
+`2.2.1-135-g8b49e3f` is accepted) and the layout (`BCLIBCFFI_get_layout`: 97 values, compared with the offsets of the Dart structs
+on native and with the wasm32 table on the web).
 
 ---
 
@@ -85,10 +100,9 @@ for (final pt in hit.trajectory) {
 
 | Dart type             | Description                                                                                                                                                                               |
 | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `BcShot`              | Preferred shot input (natural units). All physics conversion — atmosphere density, Coriolis trig, PCHIP drag curve, cant — is performed inside C++ via `BCLIBCFFI_Shot::to_shot_props()`. |
-| `BcShotProps`         | Legacy shot input (pre-computed `BcAtmosphere`/`BcCoriolis` structs).                                                                                                                     |
+| `BcShot`              | The shot input (natural units). All physics — atmosphere density, Coriolis, the PCHIP drag curve, the exact cant model — is the library's. The step is the library's too (`cStepMultiplier` times the method's base step). |
 | `BcTrajectoryRequest` | Step size, range limit, and `BCLIBCFFI_TrajFlag` filter bitmask.                                                                                                                          |
-| `BcConfig`            | Solver knobs (step multiplier, accuracy, gravity constant, etc.).                                                                                                                         |
+| `BcConfig`            | Solver knobs (step multiplier, accuracy, gravity constant, ...) with the defaults of the Python engine config, and `relativeTolerance` / `absoluteTolerance` (default 1e-6) of the adaptive methods, which apply to every operation of such an engine. |
 | `BcDragPoint`         | One Mach / CD entry for the drag table.                                                                                                                                                   |
 | `BcWind`              | One wind segment (velocity, direction, distance bounds).                                                                                                                                  |
 
@@ -97,7 +111,7 @@ for (final pt in hit.trajectory) {
 | Dart type          | Description                                           |
 | ------------------ | ----------------------------------------------------- |
 | `BcTrajectoryData` | One filtered trajectory record.                       |
-| `BcHitResult`      | Full trajectory list + `BCLIBCFFI_TerminationReason`. |
+| `BcHitResult`      | Full trajectory list + `BcTerminationReason`, `integrationStepCount` and, for the adaptive methods, `BcStepStats`. The rows are copies: the library's own buffer is reused by its next integrate. |
 | `BcInterception`   | Single interpolated point from `integrateAtShot`.     |
 | `BcMaxRangeResult` | Max range (ft) + angle (rad) from `findMaxRangeShot`. |
 | `BcDenseResult`    | Filtered rows + the accepted steps of the integrator (`BcBaseTrajData`) + `BcStepStats` (adaptive methods), from `integrateDenseShot`. |
@@ -106,26 +120,33 @@ for (final pt in hit.trajectory) {
 
 | Method                                       | Description                                     |
 | -------------------------------------------- | ----------------------------------------------- |
-| `BcLibC.open()`                              | Load the native library (call once at startup). |
-| `integrateShot(BcShot, BcTrajectoryRequest)` | Full filtered trajectory.                       |
-| `integrateAtShot(BcShot, key, value)`        | Single interpolated point at a trajectory key.  |
-| `integrateDenseShot(BcShot, BcTrajectoryRequest)` | Filtered rows and the accepted steps of the integrator (dense output), for every method; the adaptive ones take `relativeTolerance` / `absoluteTolerance` (default `1e-6`). |
+| `BcLibC.open()`                              | Load the native library (call once at startup); `dispose()` when done. |
+| `integrateShot(BcShot, BcTrajectoryRequest)` | Full filtered trajectory (a request can override the adaptive tolerances). |
+| `integrateAtShot(BcShot, key, value)`        | Single interpolated point at a trajectory key; a value that is never reached is a `BcException` of kind `interception` with the last valid point. |
+| `integrateDenseShot(BcShot, BcTrajectoryRequest)` | Filtered rows and the accepted steps of the integrator (dense output), for every method. |
 | `denseGetAt(steps, key, value)`              | The step where a key reaches a value, interpolated in the dense output. |
 | `denseGetAtSlantHeight(steps, lookAngleRad, value)` | The step where the height above the line of sight reaches a value. |
 | `trajectoryDataFromStep(BcShot, step, flag:)` | The full record (distance, drop, windage, energy, ...) of one dense step. |
-| `findZeroAngleShot(BcShot, distanceFt)`      | Barrel elevation to zero at distance.           |
+| `findZeroAngleShot(BcShot, distanceFt)`      | Barrel elevation (total) to zero at distance: Newton's method, Ridder's as the fallback. |
+| `findZeroAngleRidderShot(BcShot, distanceFt, lofted:)` | The same by Ridder's method; `lofted` selects the high arc. |
+| `findZeroPointShot` / `findZeroPointRidderShot` | The same, with the trajectory point the zero was determined at. A close target or a vertical shot has an angle but no point: a `BcException` of kind `solverRuntime`. |
 | `findApexShot(BcShot)`                       | Highest point of the trajectory arc.            |
-| `findMaxRangeShot(BcShot)`                   | Maximum range and corresponding angle.          |
+| `findMaxRangeShot(BcShot, lowAngleDeg:, highAngleDeg:)` | Maximum range and corresponding angle (default bracket 0..90). |
 | `getCorrection(distanceFt, offsetFt)`        | Angular correction (rad) for a linear offset.   |
 | `calculateEnergy(grains, fps)`               | Kinetic energy (ft-lb).                         |
 | `calculateOgw(grains, fps)`                  | Optimal Game Weight.                            |
 
-Legacy `BcShotProps`-based overloads (`findApex`, `findMaxRange`, etc.) are retained for backwards compatibility.
+`Calculator` / `AsyncCalculator` wrap them in the unit types (`Shot`, `Distance`, `Angular`, ...): `fire`, `getAt`, `getAtDistance`,
+`findApex`, `findMaxRange`, `zeroAngle`, `findZeroAngle`, `zeroPoint`, `findZeroPoint`, `integrateRawAt`,
+`barrelElevationForTarget`, `aimingSolutionForTarget`, `setWeaponZero`. `fire` throws a `TrajectoryRangeException` (with the rows
+up to there) when the flight ends on the minimum velocity, the maximum drop or the minimum altitude, unless
+`raiseRangeError: false`.
 
 ### Errors
 
 A failed call throws a `BcException`; `BcException.kind` is a `BcErrorKind` (`outOfRange`, `zeroFinding`, `interception`,
-`solverRuntime`, `domain`, `invalidArgument`, `outOfBounds`, `logic`, `runtime`, `generic`). The fields that go with a
+`solverRuntime`, `domain`, `invalidArgument`, `outOfBounds`, `logic`, `runtime`; the reserved status 5 and a status this
+package does not know are `runtime`). The fields that go with a
 kind are set: `requestedDistanceFt` / `maxRangeFt` / `lookAngleRad` (`outOfRange`), `zeroFindingError` /
 `lastBarrelElevationRad` / `iterationsCount` (`zeroFinding`), `requestedValue` / `minimumValue` / `maximumValue`
 (`outOfBounds`: a key beyond the dense output), `lhs` / `rhs` (`domain`). The native and the web backend throw the same
@@ -138,7 +159,7 @@ thing for the same failure.
 | `BCLIBCFFI_TrajFlag`  | Trajectory filter flags (`BCLIBCFFI_TRAJ_FLAG_RANGE`, `BCLIBCFFI_TRAJ_FLAG_APEX`, …) |
 | `BcTerminationReason` | Why integration stopped (`BcHitResult.reason`).                                      |
 | `BcBaseTrajInterpKey` | Key field selector for `integrateAtShot` (`.posX`, `.time`, `.mach`, …).             |
-| `BcIntegrationMethod` | `BcIntegrationMethod.rk4` (default), `.euler`, `.velocityVerlet` (`BcShot.method`).  |
+| `BcIntegrationMethod` | `.rk4` (default), `.euler`, `.velocityVerlet`, `.rkck`, `.dopri`, `.tsitouras` (`BcShot.method`). |
 
 `BcTerminationReason`, `BcBaseTrajInterpKey`, and `BcIntegrationMethod` (from
 `lib/ffi/bclibc_types.dart`) are platform-agnostic — the same types work with
@@ -202,16 +223,17 @@ When using `BcShot`:
 
 ## Unit system
 
-`lib/unit.dart` provides typed unit wrappers with an `in_()` / `toDouble()` API:
+`lib/unit.dart` provides typed unit wrappers with an `in_()` / `toDouble()` API; the factors are the exact definitions of
+py-ballisticcalc (the tests compare them bit for bit), and `Angular` is normalised to (−π, π] as there:
 
 ```dart
 import 'package:bclibc/unit.dart';
 
 final t = Temperature.celsius(15.0);
-print(t.in_(TemperatureUnit.fahrenheit)); // 59.0
+print(t.in_(Unit.fahrenheit)); // 59.0
 
-final d = Distance.meters(100.0);
-print(d.in_(DistanceUnit.feet));          // 328.084...
+final d = Distance.meter(100.0);
+print(d.in_(Unit.foot));       // 328.0839...
 ```
 
 Available types: `Distance`, `Velocity`, `Temperature`, `Pressure`, `Angular`, `Weight`, `Energy`.
@@ -272,7 +294,13 @@ The generated file is `lib/ffi/bclibc_bindings.g.dart`.
 ```bash
 make test        # native tests (the build hook compiles the library)
 make web-test    # web tests in Chrome, against the embedded wasm module
+make py-test     # py-ballisticcalc's own tests through the Dart package (python/, tool/py_bridge)
 ```
+
+`test/convergence_test.dart` runs the shared convergence fixture of bclibc (`bclibc/tests/convergence/convergence.json`: 24 shots,
+1278 cases, the numbers of the pure-Python spec) through the public API on the native backend. It reads
+`$BCLIBC_CONVERGENCE_DIR/convergence.json` if the variable is set; a missing fixture skips it locally and fails it when `CI` is
+set. The web backend runs the same core as a wasm module and is covered by `test/web/`; the fixture is a file, which the browser test runner cannot read.
 
 After bumping the `bclibc` submodule, rebuild the embedded wasm module with
 `uv run --with ziglang make build-wasm`; `make verify-bclibc` (also run in CI,

@@ -1,5 +1,8 @@
 import 'dart:math';
 
+/// Pascals in one mmHg (the raw unit of [Pressure]): the torr, 101325 / 760 Pa, so that 1 atm = 760 mmHg = 1013.25 hPa.
+const double _paPerMmHg = 101325.0 / 760.0;
+
 enum Unit {
   scalar(-1, "scalar", ""),
   percent(-2, "percent", "%"),
@@ -196,7 +199,11 @@ class Energy extends Dimension<Energy> {
 
   static final _conversionFactors = <Unit, double>{
     Unit.footPound: 1.0,
-    Unit.joule: 1 / 1.3558179483314,
+    Unit.joule:
+        1.0 /
+        (0.3048 *
+            0.45359237 *
+            9.80665), // exact: 1 ft·lbf = 0.3048 m * 0.45359237 kg * g0
   };
 
   @override
@@ -229,7 +236,8 @@ class Distance extends Dimension<Distance> {
     Unit.foot: 12.0,
     Unit.yard: 36.0,
     Unit.mile: 63_360.0,
-    Unit.nauticalMile: 72_913.3858,
+    Unit.nauticalMile:
+        1852.0 / 0.0254, // exact: 1 nmi = 1852 m, 1 in = 0.0254 m
     Unit.line: 0.1,
     Unit.millimeter: 1.0 / 25.4,
     Unit.centimeter: 10.0 / 25.4,
@@ -260,9 +268,11 @@ class Pressure extends Dimension<Pressure> {
   static final _conversionFactors = <Unit, double>{
     Unit.mmHg: 1.0,
     Unit.inHg: 25.4,
-    Unit.bar: 750.061683,
-    Unit.hPa: 750.061683 / 1_000,
-    Unit.psi: 51.714924102396,
+    Unit.bar: 100000.0 / _paPerMmHg, // 1 bar = 100000 Pa
+    Unit.hPa: 100.0 / _paPerMmHg, // 1 hPa = 100 Pa
+    Unit.psi:
+        (0.45359237 * 9.80665 / (0.0254 * 0.0254)) /
+        _paPerMmHg, // 1 psi = 1 lbf/in^2
     Unit.atm: 760.0,
   };
 
@@ -361,9 +371,10 @@ class Velocity extends Dimension<Velocity> {
   static final _conversionFactors = <Unit, double>{
     Unit.mps: 1.0,
     Unit.kmh: 1.0 / 3.6,
-    Unit.fps: 1.0 / 3.2808399,
-    Unit.mph: 1.0 / 2.23693629,
-    Unit.kt: 1.0 / 1.94384449,
+    Unit.fps: 0.3048, // exact: 1 ft = 0.3048 m
+    Unit.mph:
+        1609.344 / 3600.0, // exact: international mile 1609.344 m per hour
+    Unit.kt: 1852.0 / 3600.0, // exact: nautical mile 1852 m per hour
     Unit.mach: _icaoSpeedOfSoundMps,
   };
 
@@ -390,10 +401,12 @@ class Weight extends Dimension<Weight> {
   static final _conversionFactors = <Unit, double>{
     Unit.grain: 1.0,
     Unit.ounce: 437.5,
-    Unit.gram: 15.4323584,
+    Unit.gram: 7_000.0 / 453.59237, // exact: 1 lb = 0.45359237 kg = 7000 gr
     Unit.pound: 7_000.0,
-    Unit.kilogram: 15_432.3584,
-    Unit.newton: 1_573.662597,
+    Unit.kilogram: 7_000.0 / 0.45359237,
+    Unit.newton:
+        7_000.0 /
+        (0.45359237 * 9.80665), // the weight of a mass under g0 = 9.80665 m/s^2
   };
 
   @override

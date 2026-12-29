@@ -16,6 +16,10 @@ Future<void> main() async {
         packageRoot.resolve('bclibc/include/bclibc/ffi/bclibc_ffi.h'),
       ],
       include: (header) => header.path.endsWith('bclibc_ffi.h'),
+      // A binding generator defines BCLIBC_FFI_PARSE_ONLY and nothing else (see the header): BCLIBC_API then expands to
+      // nothing.
+      compilerOptions: ['-DBCLIBC_FFI_PARSE_ONLY'],
+      appendCompilerOptions: true,
     ),
     output: Output(
       dart: DartOutput(
@@ -41,6 +45,15 @@ Future<void> main() async {
         },
         struct: (node) {
           if (types.hasMatch(node.originalName)) node.isIncluded = true;
+        },
+        // BCLIBCFFI_ABI_VERSION_MAJOR/MINOR/PATCH and BCLIBCFFI_LAYOUT_FIELD_COUNT: what the wrapper checks the
+        // library against at load time.
+        macroConstant: (node) {
+          if (RegExp(
+            r'^BCLIBCFFI_(ABI_VERSION_|LAYOUT_FIELD_COUNT)',
+          ).hasMatch(node.originalName)) {
+            node.isIncluded = true;
+          }
         },
         enumClass: (node) {
           if (types.hasMatch(node.originalName)) {

@@ -7,6 +7,66 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-12-27
+
+The package is now a thin layer over the C ABI v3 of bclibc: it marshals units and arguments and calls the library, and has no
+ballistics logic of its own. Authority order: the Python spec (py-ballisticcalc) -> bclibc -> this wrapper.
+
+### Changed
+- Pin `bclibc` to `v2.2.1-135-g8b49e3f` (the C ABI v3 core, bclibc main `8b49e3f`; the first tag of it will be `v3.0.0`). The FFI
+  bindings are regenerated and the embedded wasm module is rebuilt from it.
+  The core now keeps a zero-down root found at the very end of a truncated step (bclibc #67) and the terminal row of a flight stopped
+  on a limit survives an event row at the same instant (bclibc #68); the ABI is unchanged.
+- The library hands out opaque handles now (`BCLIBCFFI_Engine`, `BCLIBCFFI_TrajSeq`): `BcNativeEngine` / `BcWebEngine` and
+  `BcTrajSeq` are `Finalizable` (a `NativeFinalizer` on the library's destroy function) with an explicit, idempotent
+  `dispose()`; a use after `dispose()` is a `StateError`. `BcLibC` / `BcLibCWeb` keep one engine per integration method, created on
+  first use, and gain `dispose()`. An engine belongs to its isolate (the VM refuses to send it to another), so
+  `AsyncCalculator` opens its own in each isolate it runs a call on and destroys it afterwards.
+- Every operation uploads the config and the shot first (`set_config`, `set_shot`) and then makes one `BCLIBCFFI_engine_*` call;
+  nothing of the shot lives in the library between calls. The rows `engine_integrate` borrows are copied out before anything else
+  is called. The integration step is left to the library (`cStepMultiplier` times the method's base step).
+- `BcLibC.open()` / `BcLibCWeb.open()` check the library at load time and throw `BcAbiMismatchError` (a `StateError`): the version
+  (the same major, a library minor not older than the wrapper's, patch ignored; a development build such as `2.2.1-135-g8b49e3f`
+  or `0.1.0-dev` skips the major check) and the layout (the first 97 values of `BCLIBCFFI_get_layout` against the offsets of the
+  Dart structs, or the wasm32 table of the web backend).
+- Status mapping: the reserved status 5 and any status unknown to the package are a `BcException` of kind `runtime`;
+  `BcErrorKind.generic` and `.unknown` are gone. The core's `Value error (...)` / `Runtime error (...)` decoration is stripped from
+  the messages of the `engine_*` operations only (all others are verbatim). A `BcException` of kind `interception` carries the last
+  valid point (`BcException.interception`).
+- **Breaking:** `BcLibC.findMaxRangeShot` searches (0, 90) degrees by default (it was (0, 45)), as the Python spec.
+- **Breaking:** `Calculator.fire` / `AsyncCalculator.fire` throw a `TrajectoryRangeException` (carrying the rows up to there) when the
+  flight ends on the minimum velocity, the maximum drop or the minimum altitude and `raiseRangeError` is true (the default), as
+  Python's `RangeError`; with `raiseRangeError: false` it is in `HitResult.error`. Before, such a flight silently returned the rows
+  it had. `HitResult` gains `terminationReason`, `integrationStepCount` and `stepStats`.
+- **Breaking:** `Shot.barrelElevation` / `barrelAzimuth` use the exact canted-sight-plane composition of the Python spec (the old
+  `look + cos(cant) * pitch` and `sin(cant) * pitch` were a first-order approximation: at a 30 degree cant and 20 degree look
+  angle the elevation differs by a few percent of the pitch). The elevation setter is its inverse and throws `ArgumentError` for
+  an unreachable elevation; `Shot.checkCant()` refuses a cant of +-90 degrees. `Calculator.aimingSolutionForTarget` returns the
+  hold as Python's `aim` and `Calculator.setWeaponZero` stores the pitch of the solved elevation in `weapon.zeroElevation` and
+  **no longer resets** `shot.relativeAngle`, as Python's `set_weapon_zero`.
+- **Breaking:** `BcConfig` defaults are those of the Python engine config (zero-finding accuracy 5e-6, 40 iterations, minimum
+  altitude -1500 ft, maximum drop -10000 ft, gravity -9.80665 / 0.3048 = -32.17404855643044 ft/s^2; they were 1e-3, 50, -1000, -15000
+  and -32.17405). `BcConfig` has `relativeTolerance` / `absoluteTolerance` (default 1e-6) for the adaptive methods, which apply to
+  every operation of an engine, and `copyWith`. `fire`'s tolerance parameters are nullable (null: the config's).
+- **Breaking** (for implementers of `BcEngine`): the interface gained `dispose()`, `findZeroAngleRidderShot`,
+  `findZeroPointRidderShot` and `integrateDenseShot` takes nullable tolerances; `BcHitResult` / `BcDenseResult` have more fields.
+
+### Fixed
+- Unit factors that were rounded decimals are the exact definitions now, equal to py-ballisticcalc master bit for bit over every
+  unit: nautical mile (3.7e-10 relative), bar and hPa (3.9e-10), psi (1.6e-7), fps (1.5e-9), mph (9.2e-10), knot (1.3e-9),
+  gram, kilogram and newton (3.0e-9), joule (1 ulp). `BallisticConstants.cGravityImperial` was 32.17405, now
+  9.80665 / 0.3048 = 32.17404855643044 (4.5e-8 relative: it is the default gravity of every calculation), and
+  `cDensityImperialToMetric` 16.0185, now 16.018463373960138 (2.3e-6).
+
+### Added
+- `Calculator` / `AsyncCalculator`: `findApex`, `findMaxRange`, `zeroAngle`, `findZeroAngle` (Ridder, also the lofted arc),
+  `zeroPoint`, `findZeroPoint`, `integrateRawAt`, `dispose()` (Calculator).
+- `BcTrajSeq` (the library's growable step sequence, `BCLIBCFFI_TrajSeq`) and `BcStepStats` / `integrationStepCount` of every
+  integration.
+- `test/convergence_test.dart`: the shared convergence fixture of bclibc (`tests/convergence`, 24 shots, 1278 cases) through the
+  public API, with the Python spec's numbers; `test/abi_test.dart` for the ABI rules; the py-ballisticcalc driver (`python/`)
+  runs py-ballisticcalc master's tests with every operation native (the submodule is now py-ballisticcalc master).
+
 ## [2.1.1] - 2026-11-21
 
 ### Changed

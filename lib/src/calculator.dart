@@ -46,6 +46,10 @@ class Calculator {
   }) : config = config ?? defaultConfig,
        _engine = engine;
 
+  /// Destroys the native engines of this calculator. Safe to call twice; the calculator is unusable afterwards (they are
+  /// also destroyed when the calculator is garbage collected).
+  void dispose() => _engine.dispose();
+
   // ── Public API ─────────────────────────────────────────────────────────────
 
   /// Returns the barrel elevation (relative to look-angle) needed to hit
@@ -74,18 +78,13 @@ class Calculator {
     targetDistance,
   );
 
-  /// Zeros the weapon by storing the required barrel elevation in
-  /// [Weapon.zeroElevation] and resetting [shot.relativeAngle] to zero.
+  /// Zeros the weapon: stores in [Weapon.zeroElevation] the pitch at which [shot] hits a target at [zeroDistance]
+  /// (Python's `set_weapon_zero`; with a cant the pitch in the canted sight plane whose elevation is the solver's).
+  /// [Shot.relativeAngle] is not changed.
   ///
-  /// Any subsequent [Shot] that uses the same [Weapon] instance will
-  /// automatically inherit the zero elevation, matching the JS-library
-  /// behaviour where `weapon.zeroElevation` is mutable.
-  Angular setWeaponZero(Shot shot, Distance zeroDistance) {
-    final elev = barrelElevationForTarget(shot, zeroDistance);
-    shot.weapon.zeroElevation = elev;
-    shot.relativeAngle = Angular.radian(0);
-    return elev;
-  }
+  /// Any subsequent [Shot] that uses the same [Weapon] instance inherits the zero elevation.
+  Angular setWeaponZero(Shot shot, Distance zeroDistance) =>
+      calcSetWeaponZero(_engine, method, config, shot, zeroDistance);
 
   /// Fires a shot and returns the full trajectory as a [HitResult].
   ///
@@ -99,8 +98,8 @@ class Calculator {
     int filterFlags = 8, // BCLIBCFFI_TrajFlag.BCLIBCFFI_TRAJ_FLAG_RANGE
     bool raiseRangeError = true,
     bool denseOutput = false,
-    double relativeTolerance = 1e-6,
-    double absoluteTolerance = 1e-6,
+    double? relativeTolerance,
+    double? absoluteTolerance,
   }) => calcFire(
     _engine,
     method,
@@ -139,4 +138,63 @@ class Calculator {
   /// ([HitResult.getAtDistance] is the nearest row). See [calcGetAtDistance].
   TrajectoryData getAtDistance(HitResult hit, Distance distance) =>
       calcGetAtDistance(_engine, method, config, hit, distance);
+
+  /// The apex of the flight as a record flagged `TrajFlag.apex`. See [calcFindApex].
+  TrajectoryData findApex(Shot shot) =>
+      calcFindApex(_engine, method, config, shot);
+
+  /// The maximum slant range along the look angle and the elevation that reaches it, searched between [lowAngleDeg] and
+  /// [highAngleDeg]. See [calcFindMaxRange].
+  (Distance, Angular) findMaxRange(
+    Shot shot, {
+    double lowAngleDeg = 0.0,
+    double highAngleDeg = 90.0,
+  }) => calcFindMaxRange(
+    _engine,
+    method,
+    config,
+    shot,
+    lowAngleDeg: lowAngleDeg,
+    highAngleDeg: highAngleDeg,
+  );
+
+  /// The TOTAL barrel elevation that hits the line of sight [distance] away. See [calcZeroAngle].
+  Angular zeroAngle(Shot shot, Distance distance) =>
+      calcZeroAngle(_engine, method, config, shot, distance);
+
+  /// [zeroAngle] by Ridder's method only; [lofted] selects the high arc. See [calcFindZeroAngle].
+  Angular findZeroAngle(Shot shot, Distance distance, {bool lofted = false}) =>
+      calcFindZeroAngle(
+        _engine,
+        method,
+        config,
+        shot,
+        distance,
+        lofted: lofted,
+      );
+
+  /// The total elevation and the point of the iteration that found it. See [calcZeroPoint].
+  (Angular, TrajectoryData) zeroPoint(Shot shot, Distance distance) =>
+      calcZeroPoint(_engine, method, config, shot, distance);
+
+  /// [zeroPoint] by Ridder's method only. See [calcFindZeroPoint].
+  (Angular, TrajectoryData) findZeroPoint(
+    Shot shot,
+    Distance distance, {
+    bool lofted = false,
+  }) => calcFindZeroPoint(
+    _engine,
+    method,
+    config,
+    shot,
+    distance,
+    lofted: lofted,
+  );
+
+  /// Integrates until [key] reaches [value]: the interpolated raw step and its record. See [calcIntegrateRawAt].
+  (BcBaseTrajData, TrajectoryData) integrateRawAt(
+    Shot shot,
+    BcBaseTrajInterpKey key,
+    double value,
+  ) => calcIntegrateRawAt(_engine, method, config, shot, key, value);
 }
